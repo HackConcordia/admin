@@ -9,6 +9,7 @@ import Application from "@/repository/models/application";
 import Team from "@/repository/models/team";
 
 import { statuses } from "@/constants/statuses";
+import { countApplicantsByDay } from "@/lib/conuhacks/daily-applicants";
 import { parseListField } from "@/lib/conuhacks/list-field";
 import { redactSensitiveStats } from "@/lib/conuhacks/stats-redaction";
 import { fetchIsSuperAdmin, requireAdmin } from "@/lib/require-admin";
@@ -81,42 +82,15 @@ export const GET = async (req: NextRequest) => {
       }
     });
 
-    // New applicants in the last 24 hours
-    const now = new Date();
-    const last24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const newApplicantsLast24Hours = applications.filter(
-      (app) => new Date(app.createdAt) > last24Hours
-    ).length;
-
-    // New applicants in the 24-48 hours range
-    const last48Hours = new Date(now.getTime() - 48 * 60 * 60 * 1000);
-    const newApplicants24To48Hours = applications.filter(
-      (app) =>
-        new Date(app.createdAt) > last48Hours &&
-        new Date(app.createdAt) <= last24Hours
-    ).length;
-
-    // Calculate the change in new applicants between the last 24 hours and the 24-48 hour period
-    const applicantsChange =
-      newApplicantsLast24Hours - newApplicants24To48Hours;
-
-    // Weekly applicants
-    const lastWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const weeklyApplicants = applications.filter(
-      (app) => new Date(app.createdAt) > lastWeek
-    ).length;
-
-    // Applicants per day for the last 7 days
-    const last7DaysApplicants = new Array(7).fill(0);
-    for (let i = 0; i < 7; i++) {
-      const dayStart = new Date(now.getTime() - (i + 1) * 24 * 60 * 60 * 1000);
-      const dayEnd = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      const dayCount = applications.filter((app) => {
-        const appDate = new Date(app.createdAt);
-        return appDate >= dayStart && appDate < dayEnd;
-      }).length;
-      last7DaysApplicants[6 - i] = dayCount;
-    }
+    // Applicants per Montreal calendar day for the last 7 days (oldest first, today last)
+    const dailyApplicants = countApplicantsByDay(
+      applications.map((app) => app.createdAt),
+      new Date()
+    );
+    const newApplicantsToday = dailyApplicants[dailyApplicants.length - 1].count;
+    const newApplicantsYesterday = dailyApplicants[dailyApplicants.length - 2].count;
+    const applicantsChange = newApplicantsToday - newApplicantsYesterday;
+    const weeklyApplicants = dailyApplicants.reduce((sum, day) => sum + day.count, 0);
 
     // All universities sorted by count
     const universityCounts = applications.reduce((acc, app) => {
@@ -181,11 +155,11 @@ export const GET = async (req: NextRequest) => {
     const responseData = {
       totalApplicants,
       statusCounts: mergeCheckedInCounts(statusCounts),
-      newApplicantsLast24Hours,
-      newApplicants24To48Hours,
+      newApplicantsToday,
+      newApplicantsYesterday,
       applicantsChange,
       weeklyApplicants,
-      last7DaysApplicants,
+      dailyApplicants,
       topUniversities,
       tshirtCounts,
       totalTeams,

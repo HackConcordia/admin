@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFindByIdMock } from "@/test/admin-lookup";
 
@@ -35,6 +35,32 @@ describe("GET /api/stats status counts (C4)", () => {
     expect(data.statusCounts["Checked-in"]).toBe(2);
     expect(data.statusCounts).not.toHaveProperty("CheckedIn");
     expect(data.statusCounts.Confirmed).toBe(1);
+  });
+});
+
+describe("GET /api/stats daily applicants", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("counts today and yesterday as Montreal calendar days, not rolling 24-hour windows", async () => {
+    // Wednesday 10:00 AM in Montreal.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-02T15:00:00Z") });
+    applicationModel.find.mockResolvedValue([
+      { ...app("Submitted"), createdAt: new Date("2026-12-02T05:01:00Z") }, // today 00:01
+      { ...app("Submitted"), createdAt: new Date("2026-12-02T04:59:00Z") }, // yesterday 23:59
+      { ...app("Submitted"), createdAt: new Date("2026-12-01T16:00:00Z") }, // yesterday 11:00
+      { ...app("Submitted"), createdAt: new Date("2026-11-30T16:00:00Z") }, // Monday
+    ]);
+    teamModel.find.mockResolvedValue([]);
+
+    const res = await stats.GET(buildRequest("/api/stats", { cookie: await adminCookie() }));
+    const { data } = await res.json();
+
+    expect(data.newApplicantsToday).toBe(1);
+    expect(data.newApplicantsYesterday).toBe(2);
+    expect(data.applicantsChange).toBe(-1);
+    expect(data.weeklyApplicants).toBe(4);
+    expect(data.dailyApplicants.map((d: { count: number }) => d.count)).toEqual([0, 0, 0, 0, 1, 2, 1]);
+    expect(data.dailyApplicants.at(-1)).toEqual({ date: "2026-12-02", day: "Wed", count: 1 });
   });
 });
 

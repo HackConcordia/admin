@@ -8,8 +8,11 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart";
 
+import type { DailyApplicantCount } from "@/lib/conuhacks/daily-applicants";
+
 interface WeeklyOverviewChartProps {
-  data: number[];
+  /** One entry per Montreal calendar day, oldest first, ending today. */
+  data: DailyApplicantCount[];
   weeklyTotal: number;
 }
 
@@ -20,26 +23,13 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
-const getDayLabels = () => {
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const today = new Date().getDay();
-  const labels = [];
-  for (let i = 6; i >= 0; i--) {
-    const dayIndex = (today - i + 7) % 7;
-    labels.push(days[dayIndex]);
-  }
-  return labels;
-};
-
 export function WeeklyOverviewChart({
   data,
   weeklyTotal,
 }: WeeklyOverviewChartProps) {
-  const dayLabels = getDayLabels();
-
-  const chartData = data.map((value, index) => ({
-    day: dayLabels[index],
-    applicants: value,
+  const chartData = data.map((entry, index) => ({
+    day: index === data.length - 1 ? "Today" : entry.day,
+    applicants: entry.count,
   }));
 
   return (
@@ -87,7 +77,7 @@ export function WeeklyOverviewChart({
         <span className="text-muted-foreground text-sm">
           We received{" "}
           <span className="text-foreground font-semibold">{weeklyTotal}</span>{" "}
-          new applicants in the last 7 days! Keep up the great work!
+          new applicants this past week (today and the 6 days before)! Keep up the great work!
         </span>
       </div>
     </div>

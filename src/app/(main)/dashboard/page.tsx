@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { IStats } from "@/interfaces/IStats";
+import { dayOverDayChange } from "@/lib/conuhacks/daily-applicants";
 
 import {
   WeeklyOverviewChart,
@@ -79,11 +80,11 @@ export default function DashboardPage() {
     100
   ).toFixed(2);
 
-  // Calculate change percentage for new applicants
-  const changePercentage =
-    stats.newApplicants24To48Hours > 0
-      ? (stats.applicantsChange / stats.newApplicants24To48Hours) * 100
-      : 0;
+  // Today vs. yesterday (Montreal calendar days)
+  const changePercentage = dayOverDayChange(
+    stats.newApplicantsToday,
+    stats.newApplicantsYesterday
+  );
 
   // Calculate total shirts from tshirtCounts
   const totalShirts = Object.values(stats.tshirtCounts).reduce(
@@ -161,7 +162,7 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent>
             <WeeklyOverviewChart
-              data={stats.last7DaysApplicants}
+              data={stats.dailyApplicants}
               weeklyTotal={stats.weeklyApplicants}
             />
           </CardContent>
@@ -202,8 +203,8 @@ export default function DashboardPage() {
           />
           <StatCard
             title="New Applicants"
-            value={stats.newApplicantsLast24Hours}
-            subtitle="Last 24 hrs"
+            value={stats.newApplicantsToday}
+            subtitle={`Today · ${stats.newApplicantsYesterday} yesterday`}
             change={changePercentage}
             icon={FileText}
             iconColor="#22c55e"
