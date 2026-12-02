@@ -1,3 +1,5 @@
+import type { DailyApplicantCount } from "@/lib/conuhacks/daily-applicants";
+
 export interface IStats {
   /** False for a regular reviewer: the T-shirt and dietary counts are zeroed, so the page hides those charts. */
   sensitiveVisible: boolean;
@@ -13,11 +15,16 @@ export interface IStats {
     Declined: number;
     "Checked-in": number;
   };
-  newApplicantsLast24Hours: number;
-  newApplicants24To48Hours: number;
+  /** Applications created since midnight today, Montreal time. */
+  newApplicantsToday: number;
+  /** Applications created yesterday (midnight to midnight), Montreal time. */
+  newApplicantsYesterday: number;
+  /** newApplicantsToday - newApplicantsYesterday. */
   applicantsChange: number;
+  /** Sum of dailyApplicants: today plus the 6 calendar days before it. */
   weeklyApplicants: number;
-  last7DaysApplicants: number[];
+  /** The last 7 Montreal calendar days, oldest first, ending today. */
+  dailyApplicants: DailyApplicantCount[];
   topUniversities: {
     university: string;
     count: number;
