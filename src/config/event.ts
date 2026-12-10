@@ -47,11 +47,11 @@ export class EventConfigError extends Error {
   }
 }
 
-// ConUHacks XI travel reimbursement folder (ECA), until TRAVEL_GUIDELINES_URL(_FR) name its documents.
-// It must be shared as "anyone with the link": applicants open it from the admission email.
-const TRAVEL_GUIDELINES_FOLDER_URL = "https://drive.google.com/drive/folders/1I43vVHR3zol3LfmPY_VFcYG_w98Hc_ni";
-export const DEFAULT_TRAVEL_GUIDELINES_URL = TRAVEL_GUIDELINES_FOLDER_URL;
-export const DEFAULT_TRAVEL_GUIDELINES_URL_FR = TRAVEL_GUIDELINES_FOLDER_URL;
+// ConUHacks XI travel reimbursement guidelines (public doc). English only: French emails link it too,
+// until TRAVEL_GUIDELINES_URL_FR names a French version.
+const TRAVEL_GUIDELINES_DOC_URL = "https://docs.google.com/document/d/1cAczK5bCa7Q1LSonYWA_B2ljrzNTt4pTB8WU75wshSk/edit";
+export const DEFAULT_TRAVEL_GUIDELINES_URL = TRAVEL_GUIDELINES_DOC_URL;
+export const DEFAULT_TRAVEL_GUIDELINES_URL_FR = TRAVEL_GUIDELINES_DOC_URL;
 
 export const DEFAULT_CONTACT_EMAIL = "team.hackconcordia@ecaconcordia.ca";
 
