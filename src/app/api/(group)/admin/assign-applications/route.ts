@@ -4,136 +4,63 @@ import connectMongoDB from "@/repository/mongoose";
 import { sendErrorResponse, sendSuccessResponse } from "@/repository/response";
 import Admin from "@/repository/models/admin";
 import Application from "@/repository/models/application";
-import Team from "@/repository/models/team";
 import { requireAdmin } from "@/lib/require-admin";
 
+const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
+
+/**
+ * POST: a super admin gives the selected applications, and every teammate of theirs, to one admin.
+ * Each application leaves whichever other admin's list held it. A few bulk queries, whatever the
+ * selection size, and nothing is written until every selected application is found.
+ */
 export const POST = async (req: NextRequest) => {
   try {
     const auth = await requireAdmin(req, { superAdmin: true });
     if (!auth.ok) return auth.response;
 
-    const { selectedAdminEmail, selectedApplicants } = await req.json();
-
-    console.log("Selected Admin Email", selectedAdminEmail);
-    console.log("Selected Applicants", selectedApplicants);
-
-    if (!(selectedAdminEmail && selectedApplicants)) {
-      return sendErrorResponse(
-        "Admin email or applicants list is not present in the body",
-        null,
-        400
-      );
+    const body: unknown = await req.json().catch(() => null);
+    const { selectedAdminEmail, selectedApplicants } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+    if (
+      typeof selectedAdminEmail !== "string" ||
+      !Array.isArray(selectedApplicants) ||
+      selectedApplicants.length === 0 ||
+      !selectedApplicants.every((id) => typeof id === "string" && OBJECT_ID.test(id))
+    ) {
+      return sendErrorResponse("An admin email and a list of application ids are required", null, 400);
     }
 
     await connectMongoDB();
 
-    const admin = await Admin.findOne({ email: selectedAdminEmail });
-
+    const admin = await Admin.findOne({ email: selectedAdminEmail }).select("_id").lean();
     if (!admin) {
       return sendErrorResponse("Admin not found", null, 404);
     }
 
-    // Collect all application IDs including team members
-    const allApplicationIds = new Set<string>(selectedApplicants);
-    let teamMembersAdded = 0;
-
-    // For each selected application, check if they're in a team and add all team members
-    for (const applicationId of selectedApplicants) {
-      try {
-        const application = (await Application.findById(applicationId)
-          .select("teamId")
-          .lean()
-          .exec()) as any;
-
-        if (application && application.teamId) {
-          // Fetch team members
-          const team = (await Team.findById(application.teamId)
-            .select("members")
-            .lean()
-            .exec()) as any;
-
-          if (team && team.members) {
-            const teamMembers = team.members as Array<{ userId: string }>;
-
-            for (const member of teamMembers) {
-              const memberAppId = member.userId;
-              // If this team member wasn't already in the selected list, count it as added
-              if (!allApplicationIds.has(memberAppId)) {
-                allApplicationIds.add(memberAppId);
-                teamMembersAdded++;
-              }
-            }
-          }
-        }
-      } catch (error) {
-        console.error(
-          `Error fetching team for application ${applicationId}:`,
-          error
-        );
-        // Continue with other applications even if one fails
-      }
+    const selectedIds = [...new Set(selectedApplicants as string[])];
+    const selected = await Application.find({ _id: { $in: selectedIds } }).select("_id teamId").lean<{ _id: unknown; teamId?: string }[]>();
+    if (selected.length !== selectedIds.length) {
+      return sendErrorResponse("Applicant not found", null, 404);
     }
 
-    // Create a new array with unique values including team members
-    const existingApplications = admin.assignedApplications || [];
-    const uniqueApplications = Array.from(
-      new Set([...existingApplications, ...Array.from(allApplicationIds)])
-    );
+    // Teammates come from the applications' own teamId, so a stale team member list can't add a missing id.
+    const teamIds = [...new Set(selected.map((app) => app.teamId).filter((id): id is string => Boolean(id)))];
+    const teammates =
+      teamIds.length > 0 ? await Application.find({ teamId: { $in: teamIds } }).select("_id").lean<{ _id: unknown }[]>() : [];
+    const ids = [...new Set([...selectedIds, ...teammates.map((app) => String(app._id))])];
 
-    admin.assignedApplications = uniqueApplications;
-
-    for (const applicationId of Array.from(allApplicationIds)) {
-      const applicant = await Application.findById(applicationId);
-
-      if (!applicant) {
-        return sendErrorResponse("Applicant not found", null, 404);
-      }
-
-      if (
-        applicant.processedBy !== selectedAdminEmail &&
-        applicant.processedBy !== "Not processed"
-      ) {
-        // Find previous admin and remove the application from their assignedApplications
-        const previousAdmin = await Admin.findOne({
-          email: applicant.processedBy,
-        });
-
-        if (previousAdmin) {
-          previousAdmin.assignedApplications =
-            previousAdmin.assignedApplications.filter(
-              (appId: string) => appId !== applicationId
-            );
-
-          await previousAdmin.save();
-        }
-      }
-
-      // Update the application with the new admin
-      const updateApplicant = await Application.findByIdAndUpdate(
-        applicationId,
-        {
-          $set: { processedBy: selectedAdminEmail },
-        },
-        { new: true }
-      );
-
-      if (!updateApplicant) {
-        return sendErrorResponse("Failed to update applicant", null, 500);
-      }
-    }
-
-    await admin.save();
+    await Admin.updateMany({ email: { $ne: selectedAdminEmail } }, { $pull: { assignedApplications: { $in: ids } } });
+    await Promise.all([
+      Application.updateMany({ _id: { $in: ids } }, { $set: { processedBy: selectedAdminEmail } }),
+      Admin.updateOne({ email: selectedAdminEmail }, { $addToSet: { assignedApplications: { $each: ids } } }),
+    ]);
 
     return sendSuccessResponse(
       "Applications successfully assigned",
-      {
-        assignedApplications: admin.assignedApplications,
-        totalAssigned: allApplicationIds.size,
-        teamMembersAdded: teamMembersAdded,
-      },
+      { totalAssigned: ids.length, teamMembersAdded: ids.length - selectedIds.length },
       200
     );
   } catch (error) {
-    return sendErrorResponse("Failed to assign applications", error, 500);
+    console.error("Failed to assign applications:", error instanceof Error ? error.name : "unknown error");
+    return sendErrorResponse("Failed to assign applications", null, 500);
   }
 };

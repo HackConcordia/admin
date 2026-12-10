@@ -55,3 +55,12 @@ export function isSameStatus(a: unknown, b: unknown): boolean {
 
 /** Decisions that must go through PATCH /api/status/[id] (emails, travel decision, allowed transitions). */
 export const DECISION_STATUSES: readonly string[] = ["Admitted", "Waitlisted", "Refused"];
+
+/**
+ * Admit / Waitlist / Reject are paused: the detail view greys them out and PATCH /api/status refuses
+ * them, so no decision email goes out early. Set to false to open decisions.
+ */
+export const DECISIONS_PAUSED = true;
+
+/** Statuses that may join a team: Submitted and beyond, except declined and refused. */
+export const TEAM_ELIGIBLE_STATUSES: readonly string[] = ["Submitted", "Admitted", "Waitlisted", "Confirmed", ...CHECKED_IN_STATUSES];

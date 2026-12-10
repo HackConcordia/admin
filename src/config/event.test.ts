@@ -10,8 +10,8 @@ import {
   readEventConfig,
 } from "@/config/event";
 
-const DEFAULT_TRAVEL_EN = "https://drive.google.com/file/d/1-7HbWwvpoTLa2Mpw406qMu4K0Dit9GOt/view?usp=drive_link";
-const DEFAULT_TRAVEL_FR = "https://drive.google.com/file/d/1Bqh9FSkdL2RlPJEXvq7vAmCLb-T9pM1W/view?usp=drive_link";
+const DEFAULT_TRAVEL_EN = "https://drive.google.com/drive/folders/1I43vVHR3zol3LfmPY_VFcYG_w98Hc_ni";
+const DEFAULT_TRAVEL_FR = "https://drive.google.com/drive/folders/1I43vVHR3zol3LfmPY_VFcYG_w98Hc_ni";
 
 const ENV = {
   EVENT_ID: " 6700000000000000000DEC26 ",

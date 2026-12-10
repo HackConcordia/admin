@@ -15,7 +15,12 @@ import {
 type AutoAssignStats = {
   unassignedCount: number;
   reviewerCount: number;
-  heldForManualAssignment?: number;
+  /** Unassigned applications of teams with no reviewer yet, and individuals: spread across reviewers. */
+  toBalance?: number;
+  /** Team members that go to the reviewer who already has their team. */
+  toTeamReviewer?: number;
+  /** Of those, how many another reviewer holds now. */
+  movedToTeamReviewer?: number;
 } | null;
 
 type AutoAssignDialogProps = {
@@ -27,10 +32,12 @@ type AutoAssignDialogProps = {
 };
 
 export function AutoAssignDialog({ open, onOpenChange, stats, onConfirm, autoAssigning }: AutoAssignDialogProps) {
-  const held = stats?.heldForManualAssignment ?? 0;
-  const unassigned = Math.max((stats?.unassignedCount ?? 0) - held, 0);
+  const unassigned = stats?.unassignedCount ?? 0;
+  const toBalance = stats?.toBalance ?? 0;
+  const toTeamReviewer = stats?.toTeamReviewer ?? 0;
+  const moved = stats?.movedToTeamReviewer ?? 0;
   const reviewers = stats?.reviewerCount ?? 0;
-  const estimatedPerReviewer = reviewers > 0 ? Math.ceil(unassigned / reviewers) : 0;
+  const estimatedPerReviewer = reviewers > 0 ? Math.ceil(toBalance / reviewers) : 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -49,14 +56,15 @@ export function AutoAssignDialog({ open, onOpenChange, stats, onConfirm, autoAss
                 <li>Unassigned applications: {unassigned}</li>
                 <li>Available reviewers: {reviewers}</li>
                 <li>Estimated per reviewer: ~{estimatedPerReviewer}</li>
+                {toTeamReviewer > 0 && <li>Joining their team&apos;s existing reviewer: {toTeamReviewer}</li>}
               </ul>
               <div className="text-muted-foreground mt-3 text-xs">
                 Note: Team members will be assigned together to the same reviewer.
               </div>
-              {held > 0 && (
+              {moved > 0 && (
                 <div className="mt-3 text-xs font-medium text-amber-600 dark:text-amber-400">
-                  {held} application{held === 1 ? "" : "s"} (travel reimbursement requests and their teammates) will be
-                  left for manual assignment to a super admin.
+                  {moved} undecided application{moved === 1 ? "" : "s"} will move from another reviewer to the reviewer who
+                  already has their team.
                 </div>
               )}
             </div>
@@ -68,7 +76,7 @@ export function AutoAssignDialog({ open, onOpenChange, stats, onConfirm, autoAss
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={onConfirm} disabled={autoAssigning || !stats || unassigned === 0}>
+          <Button onClick={onConfirm} disabled={autoAssigning || !stats || toBalance + toTeamReviewer === 0}>
             {autoAssigning ? "Assigning..." : "Auto Assign"}
           </Button>
         </DialogFooter>

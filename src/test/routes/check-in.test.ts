@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createFindByIdMock } from "@/test/admin-lookup";
+
 const applicationModel = vi.hoisted(() => ({ findById: vi.fn(), findOneAndUpdate: vi.fn() }));
 const mealModel = vi.hoisted(() => ({ exists: vi.fn(), create: vi.fn() }));
 const mappingModel = vi.hoisted(() => ({ findOne: vi.fn(), create: vi.fn(), deleteOne: vi.fn(), updateOne: vi.fn() }));
 const eventConfig = vi.hoisted(() => ({ getCheckInEventConfig: vi.fn() }));
 
 vi.mock("@/repository/mongoose", () => ({ default: vi.fn() }));
+vi.mock("@/repository/models/admin", () => ({ default: { findById: createFindByIdMock() } }));
 vi.mock("@/repository/models/application", () => ({ default: applicationModel }));
 vi.mock("@/repository/models/meal", () => ({ default: mealModel }));
 vi.mock("@/repository/models/qrcodemapping", () => ({ default: mappingModel }));

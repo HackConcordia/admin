@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { defaultSuperAdminLookup } from "@/test/admin-lookup";
 
@@ -28,23 +28,29 @@ type Record_ = { _id: string; password: string };
 
 /**
  * `Admin.findById` is called two different ways in this route:
- *  - `fetchIsSuperAdmin(callerId)` re-checks the caller against the DB via
+ *  - `fetchIsSuperAdmin(callerId)` checks the caller against the DB on every request via
  *    `findById(callerId).select("isSuperAdmin").lean()` (a chain).
  *  - the route's own lookup of the target admin's full record (for password verification/
  *    update) via a direct `await findById(targetId)`.
- * Every test here only ever uses a given id in one of those two roles, so this dispatches by id:
- * an id present in `records` resolves directly to that record; any other id falls back to the
- * chain shape, answered by `superAnswers` (or `defaultSuperAdminLookup` if not listed there).
+ * A self-change uses the same id in both roles, so every answer supports both shapes: awaited, it
+ * is the id's entry in `records`; chained, it is `superAnswers` (or `defaultSuperAdminLookup`).
  */
 function mockAdminLookups(options: { records?: Record<string, Record_ | null>; superAnswers?: Record<string, SuperAnswer> } = {}) {
   const records = options.records ?? {};
   const superAnswers = options.superAnswers ?? {};
 
-  adminModel.findById.mockImplementation((id: string) => {
-    if (id in records) return Promise.resolve(records[id]);
-    return { select: () => ({ lean: async () => (id in superAnswers ? superAnswers[id] : defaultSuperAdminLookup(id)) }) };
-  });
+  adminModel.findById.mockImplementation((id: string) =>
+    Object.assign(Promise.resolve(records[id] ?? null), {
+      select: () => ({ lean: async () => (id in superAnswers ? superAnswers[id] : defaultSuperAdminLookup(id)) }),
+    }),
+  );
 }
+
+beforeEach(() => {
+  adminModel.findById.mockReset();
+  adminModel.updateOne.mockReset();
+  mockAdminLookups();
+});
 
 async function patch(adminId: string, body: unknown, caller: { isSuperAdmin?: boolean; adminId?: string } = {}) {
   return changePassword.PATCH(
@@ -58,15 +64,16 @@ describe("PATCH /api/admin/change-password/[adminId]", () => {
     const res = await patch("not-an-id", { currentPassword: "old", newPassword: "new" });
     expect(res.status).toBe(400);
     expect((await res.json()).message).toContain("Invalid admin id");
-    expect(adminModel.findById).not.toHaveBeenCalled();
+    expect(adminModel.updateOne).not.toHaveBeenCalled();
   });
 
   it("requires currentPassword for self password change", async () => {
     const res = await patch(TEST_ADMIN_ID, { newPassword: "brand new pass" });
     expect(res.status).toBe(400);
     expect((await res.json()).message).toContain("Current password is required");
-    // Self-change never needs the DB super-admin re-check.
-    expect(adminModel.findById).not.toHaveBeenCalled();
+    // Only the caller's existence check ran: the target record was never loaded.
+    expect(adminModel.findById).toHaveBeenCalledTimes(1);
+    expect(adminModel.updateOne).not.toHaveBeenCalled();
   });
 
   it("rejects wrong currentPassword with 403 and no update", async () => {

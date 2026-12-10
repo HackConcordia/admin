@@ -1,20 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeTravelDecision, needsTravelDecision } from "@/lib/conuhacks/travel-block";
-
-describe("needsTravelDecision (A2: only super admins decide travel)", () => {
-  it("asks a super admin for a decision when the applicant asked", () => {
-    expect(needsTravelDecision(true, true)).toBe(true);
-  });
-  it("never asks a regular admin, even when the applicant asked", () => {
-    expect(needsTravelDecision(true, false)).toBe(false);
-  });
-  it("never asks for an applicant who said no or did not answer", () => {
-    expect(needsTravelDecision(false, true)).toBe(false);
-    expect(needsTravelDecision(null, true)).toBe(false);
-    expect(needsTravelDecision(undefined, true)).toBe(false);
-  });
-});
+import { describeTravelDecision } from "@/lib/conuhacks/travel-block";
 
 describe("describeTravelDecision", () => {
   it("shows the approved amount and currency", () => {

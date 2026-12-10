@@ -162,14 +162,15 @@ function RowActions({ row, isSuperAdmin, onRefresh }: any) {
       });
 
       if (!res.ok) {
-        throw new Error("Failed to delete application");
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.message || "Failed to delete application");
       }
 
       toast.success("Application deleted");
       if (onRefresh) onRefresh();
     } catch (error) {
       console.error("Failed to delete application", error);
-      toast.error("Failed to delete application");
+      toast.error(error instanceof Error ? error.message : "Failed to delete application");
     }
   }
 

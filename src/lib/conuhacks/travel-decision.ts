@@ -1,35 +1,42 @@
 /**
- * The admin's travel reimbursement decision shape and limits. The registration app never declares,
- * reads or accepts these fields. Client-safe: the decision dialog shares the limits.
- *
- * This module only validates the shape of a decision. WHO may submit one (super admins only, decided
- * from the database) is enforced by the status route, not here.
+ * ConUHacks XI travel reimbursement: a fixed amount per person, set by the city the applicant lives
+ * in (organizers, 2026-12). Applied automatically when an applicant who asked for it is admitted,
+ * whoever admits them. The registration app never declares, reads or accepts the decision fields.
+ * Client-safe: the detail view shows the amount before admitting.
  */
-export const TRAVEL_CURRENCIES = ["CAD", "USD"] as const;
-export type TravelCurrency = (typeof TRAVEL_CURRENCIES)[number];
+import { isQuebecResident } from "@/lib/conuhacks/quebec";
 
-/** Per-person maximum (ConUHacks X: $150 CAD / $100 USD). Change here once ECA confirms XI's amounts. */
-export const TRAVEL_AMOUNT_LIMITS: Readonly<Record<TravelCurrency, number>> = { CAD: 150, USD: 100 };
-export const MAX_TRAVEL_AMOUNT = Math.max(...Object.values(TRAVEL_AMOUNT_LIMITS));
+export const TRAVEL_CURRENCY = "CAD";
 
-export const isTravelCurrency = (value: unknown): value is TravelCurrency =>
-  typeof value === "string" && (TRAVEL_CURRENCIES as readonly string[]).includes(value);
+/** Hamilton, Waterloo, London and anything further: other provinces, unlisted towns, other countries. */
+const FURTHEST_AMOUNT = 150;
 
-export type TravelDecision = { approved: true; amount: number; currency: TravelCurrency } | { approved: false };
-export type TravelDecisionResult = { ok: true; decision: TravelDecision | null } | { ok: false; error: string };
+/**
+ * Ontario cities of src/constants/Cities.tsx below the furthest tier. A city between two named ones
+ * gets the farther one's amount; the GTA counts as Toronto.
+ */
+const CITY_AMOUNTS: ReadonlyMap<string, number> = new Map([
+  // Ottawa and Kingston, and anything as close
+  ...["Ottawa", "Kanata", "Kingston", "Cornwall", "Brockville"].map((city) => [city, 50] as const),
+  // Toronto and the GTA, and anything between Kingston and Toronto
+  ...[
+    "Toronto", "Etobicoke", "Mississauga", "Brampton", "Markham", "Vaughan", "Richmond Hill", "Aurora", "Pickering",
+    "Ajax", "Whitby", "Oshawa", "Oakville", "Milton", "Burlington", "Belleville", "Quinte West", "Cobourg", "Peterborough",
+  ].map((city) => [city, 100] as const),
+]);
 
-const INVALID = "Invalid travel reimbursement decision";
+/** The per-person amount for where the applicant lives, or null for a Quebec resident (not eligible). */
+export function travelAmountFor(country: unknown, city: unknown): number | null {
+  if (isQuebecResident(country, city)) return null;
+  // shortcut: a Canadian application with no city gets the furthest tier; the form requires a city for CA.
+  return (country === "CA" && typeof city === "string" && CITY_AMOUNTS.get(city)) || FURTHEST_AMOUNT;
+}
 
-export function parseTravelDecision(value: unknown): TravelDecisionResult {
-  if (value === undefined || value === null) return { ok: true, decision: null };
-  if (typeof value !== "object" || Array.isArray(value)) return { ok: false, error: INVALID };
-  const { approved, amount, currency } = value as Record<string, unknown>;
-  if (approved === false) return { ok: true, decision: { approved: false } };
-  if (approved !== true) return { ok: false, error: INVALID };
-  if (!isTravelCurrency(currency)) return { ok: false, error: "Travel reimbursement currency must be CAD or USD" };
-  const limit = TRAVEL_AMOUNT_LIMITS[currency];
-  if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 1 || amount > limit) {
-    return { ok: false, error: `Travel reimbursement amount must be a whole number from 1 to ${limit} ${currency}` };
-  }
-  return { ok: true, decision: { approved: true, amount, currency } };
+export type TravelDecision = { approved: true; amount: number; currency: string } | { approved: false };
+
+/** What admitting this applicant decides about travel; null when they didn't ask for it. */
+export function travelDecisionFor(application: { travelReimbursement?: unknown; country?: unknown; city?: unknown }): TravelDecision | null {
+  if (application.travelReimbursement !== true) return null;
+  const amount = travelAmountFor(application.country, application.city);
+  return amount === null ? { approved: false } : { approved: true, amount, currency: TRAVEL_CURRENCY };
 }

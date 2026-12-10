@@ -61,17 +61,14 @@ export async function requireAdmin(req: Request, options: RequireAdminOptions = 
     return { ok: false, response: guardError("Unauthorized", 401) };
   }
 
-  if (options.superAdmin) {
-    // Re-check super-admin status against the database on every call, rather than trusting the
-    // JWT claim (see fetchIsSuperAdmin above).
-    const isSuperAdmin = await fetchIsSuperAdmin(admin.adminId);
-
-    if (isSuperAdmin === null) {
-      return { ok: false, response: guardError("Unauthorized", 401) };
-    }
-    if (!isSuperAdmin) {
-      return { ok: false, response: guardError("Forbidden", 403) };
-    }
+  // Checked against the database on every call, never the JWT claim (see fetchIsSuperAdmin above):
+  // a deleted admin's still-valid session stops working at once, and so does a demoted super admin's.
+  const isSuperAdmin = await fetchIsSuperAdmin(admin.adminId);
+  if (isSuperAdmin === null) {
+    return { ok: false, response: guardError("Unauthorized", 401) };
+  }
+  if (options.superAdmin && !isSuperAdmin) {
+    return { ok: false, response: guardError("Forbidden", 403) };
   }
 
   return { ok: true, admin };

@@ -45,7 +45,9 @@ type TableCardsProps = {
 type AutoAssignStats = {
   unassignedCount: number;
   reviewerCount: number;
-  heldForManualAssignment?: number;
+  toBalance?: number;
+  toTeamReviewer?: number;
+  movedToTeamReviewer?: number;
 } | null;
 
 export function ApplicationTable({
@@ -251,7 +253,9 @@ export function ApplicationTable({
           setAutoAssignStats({
             unassignedCount: json.data.unassignedCount || 0,
             reviewerCount: json.data.reviewerCount || 0,
-            heldForManualAssignment: json.data.heldForManualAssignment || 0,
+            toBalance: json.data.toBalance || 0,
+            toTeamReviewer: json.data.toTeamReviewer || 0,
+            movedToTeamReviewer: json.data.movedToTeamReviewer || 0,
           });
         }
       } catch (error) {
@@ -396,17 +400,12 @@ export function ApplicationTable({
   }
 
   function handleAutoAssignSuccess(stats: any) {
-    const held = stats?.heldForManualAssignment || 0;
-    const heldNote = `${held} application${held === 1 ? "" : "s"} (travel reimbursement requests and their teammates) were left for manual assignment to a super admin.`;
+    const teamNote = stats?.toTeamReviewer > 0 ? `, ${stats.toTeamReviewer} of them to the reviewer who already has their team` : "";
 
     if (stats?.totalAssigned === 0) {
-      toast.success(held > 0 ? `No applications were auto-assigned. ${heldNote}` : "No unassigned applications found");
+      toast.success("No unassigned applications found");
     } else {
-      toast.success(
-        `Successfully assigned ${stats?.totalAssigned} applications to ${stats?.reviewerStats?.length} reviewers${
-          held > 0 ? `. ${heldNote}` : ""
-        }`
-      );
+      toast.success(`Successfully assigned ${stats?.totalAssigned} applications to ${stats?.reviewerStats?.length} reviewers${teamNote}`);
     }
 
     forceRerender((n) => n + 1);

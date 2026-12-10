@@ -2,6 +2,8 @@ import type { NextRequest } from "next/server";
 import mongoose from "mongoose";
 
 import Admin from "@/repository/models/admin";
+import Application from "@/repository/models/application";
+import { NOT_PROCESSED } from "@/lib/auto-assign-groups";
 import connectMongoDB from "@/repository/mongoose";
 import { sendErrorResponse, sendSuccessResponse } from "@/repository/response";
 import { requireAdmin } from "@/lib/require-admin";
@@ -32,6 +34,12 @@ export const DELETE = async (req: NextRequest, { params }: { params: Promise<{ a
     if (!deletedAdmin) {
       return sendErrorResponse("Admin not found", null, 404);
     }
+
+    // Their undecided applications go back to the unassigned pool, or no queue would ever show them again.
+    await Application.updateMany(
+      { processedBy: deletedAdmin.email, status: "Submitted" },
+      { $set: { processedBy: NOT_PROCESSED } },
+    );
 
     return sendSuccessResponse(
       "Admin deleted successfully",

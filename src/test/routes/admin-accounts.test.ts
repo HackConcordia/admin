@@ -13,7 +13,10 @@ const adminModel = vi.hoisted(() => ({
 }));
 
 vi.mock("@/repository/mongoose", () => ({ default: vi.fn() }));
+const applicationModel = vi.hoisted(() => ({ updateMany: vi.fn(async () => ({ modifiedCount: 0 })) }));
+
 vi.mock("@/repository/models/admin", () => ({ default: adminModel }));
+vi.mock("@/repository/models/application", () => ({ default: applicationModel }));
 
 import * as createAdmin from "@/app/api/(group)/admin/create-admin/route";
 import * as deleteAdmin from "@/app/api/(group)/admin/delete-admin/[adminId]/route";
@@ -125,5 +128,17 @@ describe("DELETE /api/admin/delete-admin/[adminId]", () => {
     );
     expect(res.status).toBe(200);
     expect((await res.json()).data).toEqual({ _id: OTHER_ADMIN_ID, email: "old@test.dev" });
+  });
+
+  it("puts the deleted admin's undecided applications back in the unassigned pool", async () => {
+    adminModel.findByIdAndDelete.mockResolvedValue({ _id: OTHER_ADMIN_ID, email: "old@test.dev" });
+    await deleteAdmin.DELETE(
+      buildRequest(`/api/admin/delete-admin/${OTHER_ADMIN_ID}`, { method: "DELETE", cookie: await adminCookie({ isSuperAdmin: true }) }),
+      routeContext({ adminId: OTHER_ADMIN_ID }),
+    );
+    expect(applicationModel.updateMany).toHaveBeenCalledWith(
+      { processedBy: "old@test.dev", status: "Submitted" },
+      { $set: { processedBy: "Not processed" } },
+    );
   });
 });

@@ -1,35 +1,59 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_TRAVEL_AMOUNT, TRAVEL_AMOUNT_LIMITS, parseTravelDecision } from "@/lib/conuhacks/travel-decision";
+import { Cities } from "@/constants/Cities";
+import { travelAmountFor, travelDecisionFor } from "@/lib/conuhacks/travel-decision";
 
-describe("parseTravelDecision", () => {
-  it("treats a missing decision as none", () => {
-    expect(parseTravelDecision(undefined)).toEqual({ ok: true, decision: null });
-    expect(parseTravelDecision(null)).toEqual({ ok: true, decision: null });
-  });
-
-  it("accepts an approval within the currency limit and a refusal", () => {
-    expect(parseTravelDecision({ approved: true, amount: 150, currency: "CAD" })).toEqual({
-      ok: true,
-      decision: { approved: true, amount: 150, currency: "CAD" },
-    });
-    expect(parseTravelDecision({ approved: false, amount: 999 })).toEqual({ ok: true, decision: { approved: false } });
-  });
-
+describe("travelAmountFor", () => {
   it.each([
-    [{ approved: true, amount: 151, currency: "CAD" }],
-    [{ approved: true, amount: 101, currency: "USD" }],
-    [{ approved: true, amount: 0, currency: "CAD" }],
-    [{ approved: true, amount: 10.5, currency: "CAD" }],
-    [{ approved: true, amount: 50, currency: "EUR" }],
-    [{ approved: "yes" }],
-    [["approved"]],
-  ])("rejects %j", (value) => {
-    expect(parseTravelDecision(value).ok).toBe(false);
+    ["Ottawa", 50],
+    ["Kingston", 50],
+    ["Cornwall", 50],
+    ["Toronto", 100],
+    ["Mississauga", 100],
+    ["Peterborough", 100],
+    ["Waterloo", 150],
+    ["Hamilton", 150],
+    ["London", 150],
+    ["Vancouver", 150],
+    ["other-canada", 150],
+  ])("pays %s residents %i CAD", (city, amount) => {
+    expect(travelAmountFor("CA", city)).toBe(amount);
   });
 
-  it("keeps ConUHacks X's limits in one place", () => {
-    expect(TRAVEL_AMOUNT_LIMITS).toEqual({ CAD: 150, USD: 100 });
-    expect(MAX_TRAVEL_AMOUNT).toBe(150);
+  it("pays nothing to Quebec residents", () => {
+    expect(travelAmountFor("CA", "Montreal")).toBeNull();
+    expect(travelAmountFor("CA", "other-quebec")).toBeNull();
+  });
+
+  it("pays the furthest tier outside Canada, whatever the city field says", () => {
+    expect(travelAmountFor("US", "")).toBe(150);
+    expect(travelAmountFor("FR", "Ottawa")).toBe(150);
+  });
+
+  it("only names cities that exist in the form's list, so a typo can't silently pay 150", () => {
+    const values = new Set(Cities("en").map((city) => city.value));
+    for (const city of ["Ottawa", "Kanata", "Kingston", "Cornwall", "Brockville", "Toronto", "Etobicoke", "Quinte West", "Richmond Hill"]) {
+      expect(values.has(city), city).toBe(true);
+      expect(travelAmountFor("CA", city)).toBeLessThan(150);
+    }
+  });
+});
+
+describe("travelDecisionFor", () => {
+  it("decides nothing for an applicant who didn't ask", () => {
+    expect(travelDecisionFor({ travelReimbursement: false, country: "CA", city: "Toronto" })).toBeNull();
+    expect(travelDecisionFor({ travelReimbursement: null })).toBeNull();
+  });
+
+  it("approves the city's amount in CAD", () => {
+    expect(travelDecisionFor({ travelReimbursement: true, country: "CA", city: "Toronto" })).toEqual({
+      approved: true,
+      amount: 100,
+      currency: "CAD",
+    });
+  });
+
+  it("declines a Quebec resident who asked anyway", () => {
+    expect(travelDecisionFor({ travelReimbursement: true, country: "CA", city: "Laval" })).toEqual({ approved: false });
   });
 });
