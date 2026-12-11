@@ -1,42 +1,37 @@
 /**
- * ConUHacks XI travel reimbursement: a fixed amount per person, set by the city the applicant lives
- * in (organizers, 2026-12). Applied automatically when an applicant who asked for it is admitted,
- * whoever admits them. The registration app never declares, reads or accepts the decision fields.
- * Client-safe: the detail view shows the amount before admitting.
+ * ConUHacks XI travel reimbursement (organizers, 2026-12): applicants who ask for it, and their
+ * teams, are assigned to and decided by the president only. On admit the president picks one of
+ * three CAD amounts (or none) from the guideline. The registration app never declares, reads or
+ * accepts the decision fields. Client-safe: the admit dialog shares the options.
  */
-import { isQuebecResident } from "@/lib/conuhacks/quebec";
-
 export const TRAVEL_CURRENCY = "CAD";
 
-/** Hamilton, Waterloo, London and anything further: other provinces, unlisted towns, other countries. */
-const FURTHEST_AMOUNT = 150;
+/** The only admin who may be assigned or decide a travel reimbursement applicant. */
+export const TRAVEL_REVIEWER_EMAIL = "president.hackconcordia@ecaconcordia.ca";
 
-/**
- * Ontario cities of src/constants/Cities.tsx below the furthest tier. A city between two named ones
- * gets the farther one's amount; the GTA counts as Toronto.
- */
-const CITY_AMOUNTS: ReadonlyMap<string, number> = new Map([
-  // Ottawa and Kingston, and anything as close
-  ...["Ottawa", "Kanata", "Kingston", "Cornwall", "Brockville"].map((city) => [city, 50] as const),
-  // Toronto and the GTA, and anything between Kingston and Toronto
-  ...[
-    "Toronto", "Etobicoke", "Mississauga", "Brampton", "Markham", "Vaughan", "Richmond Hill", "Aurora", "Pickering",
-    "Ajax", "Whitby", "Oshawa", "Oakville", "Milton", "Burlington", "Belleville", "Quinte West", "Cobourg", "Peterborough",
-  ].map((city) => [city, 100] as const),
-]);
+export const isTravelReviewer = (email: unknown): boolean =>
+  typeof email === "string" && email.trim().toLowerCase() === TRAVEL_REVIEWER_EMAIL;
 
-/** The per-person amount for where the applicant lives, or null for a Quebec resident (not eligible). */
-export function travelAmountFor(country: unknown, city: unknown): number | null {
-  if (isQuebecResident(country, city)) return null;
-  // shortcut: a Canadian application with no city gets the furthest tier; the form requires a city for CA.
-  return (country === "CA" && typeof city === "string" && CITY_AMOUNTS.get(city)) || FURTHEST_AMOUNT;
-}
+/** The guideline: per-person amounts with the cities they cover. */
+export const TRAVEL_AMOUNT_OPTIONS = [
+  { amount: 50, example: "e.g. Ottawa, Kingston" },
+  { amount: 100, example: "e.g. Toronto" },
+  { amount: 150, example: "e.g. Waterloo, Hamilton, London, or anything further" },
+] as const;
+
+const TRAVEL_AMOUNTS: readonly number[] = TRAVEL_AMOUNT_OPTIONS.map((option) => option.amount);
 
 export type TravelDecision = { approved: true; amount: number; currency: string } | { approved: false };
+export type TravelDecisionResult = { ok: true; decision: TravelDecision | null } | { ok: false; error: string };
 
-/** What admitting this applicant decides about travel; null when they didn't ask for it. */
-export function travelDecisionFor(application: { travelReimbursement?: unknown; country?: unknown; city?: unknown }): TravelDecision | null {
-  if (application.travelReimbursement !== true) return null;
-  const amount = travelAmountFor(application.country, application.city);
-  return amount === null ? { approved: false } : { approved: true, amount, currency: TRAVEL_CURRENCY };
+/** Validates a client-sent decision: `{ approved: false }` or `{ approved: true, amount: 50 | 100 | 150 }`, always CAD. */
+export function parseTravelDecision(value: unknown): TravelDecisionResult {
+  if (value === undefined || value === null) return { ok: true, decision: null };
+  if (typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "Invalid travel reimbursement decision" };
+  const { approved, amount } = value as Record<string, unknown>;
+  if (approved === false) return { ok: true, decision: { approved: false } };
+  if (approved !== true || typeof amount !== "number" || !TRAVEL_AMOUNTS.includes(amount)) {
+    return { ok: false, error: `Travel reimbursement must be ${TRAVEL_AMOUNTS.join(", ")} ${TRAVEL_CURRENCY} or none` };
+  }
+  return { ok: true, decision: { approved: true, amount, currency: TRAVEL_CURRENCY } };
 }

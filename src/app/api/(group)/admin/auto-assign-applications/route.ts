@@ -11,9 +11,11 @@ import {
   holdersOf,
   planAutoAssign,
   teamReviewers,
+  travelTeamIds,
   type AssignableApplication,
   type AutoAssignPlan,
 } from "@/lib/auto-assign-groups";
+import { isTravelReviewer, TRAVEL_REVIEWER_EMAIL } from "@/lib/conuhacks/travel-decision";
 import { requireAdmin } from "@/lib/require-admin";
 
 /**
@@ -25,20 +27,22 @@ import { requireAdmin } from "@/lib/require-admin";
  *    after the team was assigned and one another admin's list holds now.
  * 2. Every other unassigned "Submitted" application is grouped by team (no team = its own group) and
  *    the groups, largest first, go to the regular (non-super) reviewer with the fewest this run.
+ * Travel reimbursement askers come first: each, with their whole team, goes to the president
+ * (TRAVEL_REVIEWER_EMAIL), moved off any other reviewer's list.
  */
 
 type AdminRow = { email: string; isSuperAdmin?: boolean; assignedApplications?: string[] };
 
 async function loadPlan(): Promise<{ plan: AutoAssignPlan; admins: AdminRow[]; unassignedCount: number }> {
   const submitted = await Application.find({ status: "Submitted" })
-    .select("_id teamId processedBy")
+    .select("_id teamId processedBy travelReimbursement")
     .lean<AssignableApplication[]>()
     .exec();
   const teamIds = [...new Set(submitted.map((app) => app.teamId).filter((id): id is string => Boolean(id)))];
 
   const [members, teams, admins] = await Promise.all([
     Application.find({ teamId: { $in: teamIds } })
-      .select("_id teamId")
+      .select("_id teamId travelReimbursement")
       .lean<AssignableApplication[]>()
       .exec(),
     Team.find({ _id: { $in: teamIds.filter((id) => isValidObjectId(id)) } })
@@ -50,9 +54,12 @@ async function loadPlan(): Promise<{ plan: AutoAssignPlan; admins: AdminRow[]; u
 
   const owners = new Map(teams.map((team) => [team._id.toString(), team.teamOwner ?? ""]));
   const holders = holdersOf(admins);
-  const reviewerByTeam = teamReviewers(members, owners, holders);
+  const reviewerByTeam = new Map([
+    ...teamReviewers(members, owners, holders),
+    ...[...travelTeamIds(members)].map((teamId) => [teamId, TRAVEL_REVIEWER_EMAIL] as const),
+  ]);
   const unassignedCount = submitted.filter((app) => (app.processedBy || NOT_PROCESSED) === NOT_PROCESSED).length;
-  return { plan: planAutoAssign(submitted, reviewerByTeam, holders), admins, unassignedCount };
+  return { plan: planAutoAssign(submitted, reviewerByTeam, holders, TRAVEL_REVIEWER_EMAIL), admins, unassignedCount };
 }
 
 const countIds = (groups: Map<string, string[]>) => [...groups.values()].reduce((sum, ids) => sum + ids.length, 0);
@@ -73,6 +80,7 @@ export const GET = async (req: NextRequest) => {
         toBalance: countIds(plan.groups),
         toTeamReviewer: countIds(plan.toTeamReviewer),
         movedToTeamReviewer: plan.moved.length,
+        toTravelReviewer: plan.toTeamReviewer.get(TRAVEL_REVIEWER_EMAIL)?.length ?? 0,
       },
       200
     );
@@ -94,6 +102,9 @@ export const POST = async (req: NextRequest) => {
     const assignments = new Map<string, string[]>(plan.toTeamReviewer);
     const reviewers = admins.filter((admin) => !admin.isSuperAdmin).map((admin) => admin.email);
 
+    if (plan.toTeamReviewer.has(TRAVEL_REVIEWER_EMAIL) && !admins.some((admin) => isTravelReviewer(admin.email))) {
+      return sendErrorResponse(`Travel reimbursement applicants go to ${TRAVEL_REVIEWER_EMAIL}, which has no admin account.`, null, 400);
+    }
     if (plan.groups.size > 0 && reviewers.length === 0) {
       return sendErrorResponse("No reviewers available. Cannot auto-assign applications.", null, 400);
     }

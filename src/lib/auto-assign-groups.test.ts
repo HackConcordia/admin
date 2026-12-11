@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { holdersOf, planAutoAssign, teamReviewers } from "@/lib/auto-assign-groups";
+import { holdersOf, planAutoAssign, teamReviewers, travelTeamIds } from "@/lib/auto-assign-groups";
 
 describe("holdersOf", () => {
   it("maps each listed application to the admin holding it", () => {
@@ -63,5 +63,30 @@ describe("planAutoAssign", () => {
     expect(plan.groups).toEqual(new Map([["t2", ["n1", "n2"]], ["individual_s1", ["s1"]]]));
     expect(plan.toTeamReviewer.size).toBe(0);
     expect(plan.moved).toEqual([]);
+  });
+
+  it("sends a travel asker without a team to the travel reviewer, moving them off another list", () => {
+    const plan = planAutoAssign(
+      [{ _id: "t", travelReimbursement: true }, { _id: "u", travelReimbursement: true }, { _id: "n" }],
+      new Map(),
+      new Map([["u", "b@x.dev"]]),
+      "p@x.dev",
+    );
+    expect(plan.toTeamReviewer).toEqual(new Map([["p@x.dev", ["t", "u"]]]));
+    expect(plan.moved).toEqual(["u"]);
+    expect(plan.groups).toEqual(new Map([["individual_n", ["n"]]]));
+  });
+});
+
+describe("travelTeamIds", () => {
+  it("names every team with at least one travel asker", () => {
+    expect(
+      travelTeamIds([
+        { _id: "1", teamId: "t1", travelReimbursement: true },
+        { _id: "2", teamId: "t1" },
+        { _id: "3", teamId: "t2", travelReimbursement: false },
+        { _id: "4", travelReimbursement: true },
+      ]),
+    ).toEqual(new Set(["t1"]));
   });
 });

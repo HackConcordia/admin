@@ -15,13 +15,14 @@ vi.mock("@/repository/models/admin", () => ({ default: adminModel }));
 vi.mock("@/repository/models/application", () => ({ default: applicationModel }));
 
 import * as assign from "@/app/api/(group)/admin/assign-applications/route";
+import { TRAVEL_REVIEWER_EMAIL } from "@/lib/conuhacks/travel-decision";
 import { adminCookie, buildRequest } from "@/test/http";
 
 const A = "64c0000000000000000000a1";
 const B = "64c0000000000000000000b2";
 const MATE = "64c0000000000000000000c3";
 
-type Row = { _id: string; teamId?: string };
+type Row = { _id: string; teamId?: string; travelReimbursement?: boolean };
 
 function mockApplications(rows: Row[]) {
   applicationModel.find.mockImplementation((filter: { _id?: { $in: string[] }; teamId?: { $in: string[] } }) => {
@@ -82,5 +83,18 @@ describe("POST /api/admin/assign-applications", () => {
     expect((await post({ selectedAdminEmail: "r@test.dev", selectedApplicants: [] })).status).toBe(400);
     adminModel.findOne.mockReturnValue({ select: () => ({ lean: async () => null }) });
     expect((await post({ selectedAdminEmail: "x@test.dev", selectedApplicants: [A] })).status).toBe(404);
+  });
+
+  it("refuses to give a travel asker, or a teammate of one, to anyone but the president", async () => {
+    mockApplications([{ _id: A, teamId: "t1" }, { _id: MATE, teamId: "t1", travelReimbursement: true }, { _id: B, travelReimbursement: true }]);
+
+    expect((await post({ selectedAdminEmail: "r@test.dev", selectedApplicants: [A] })).status).toBe(400);
+    expect((await post({ selectedAdminEmail: "r@test.dev", selectedApplicants: [B] })).status).toBe(400);
+    expect(applicationModel.updateMany).not.toHaveBeenCalled();
+    expect(adminModel.updateMany).not.toHaveBeenCalled();
+
+    const res = await post({ selectedAdminEmail: TRAVEL_REVIEWER_EMAIL, selectedApplicants: [A, B] });
+    expect(res.status).toBe(200);
+    expect(applicationModel.updateMany).toHaveBeenCalledWith({ _id: { $in: [A, B, MATE] } }, { $set: { processedBy: TRAVEL_REVIEWER_EMAIL } });
   });
 });

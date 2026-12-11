@@ -1,9 +1,9 @@
 import type { NextRequest } from "next/server";
 
 import { getEmailEventConfig, type EmailEventConfig } from "@/config/event";
-import { travelDecisionFor, type TravelDecision } from "@/lib/conuhacks/travel-decision";
+import { isTravelReviewer, parseTravelDecision, TRAVEL_REVIEWER_EMAIL, type TravelDecision } from "@/lib/conuhacks/travel-decision";
 import { requireAdmin } from "@/lib/require-admin";
-import { DECISIONS_PAUSED } from "@/lib/status";
+import { decisionsPaused } from "@/lib/status";
 import Application from "@/repository/models/application";
 import connectMongoDB from "@/repository/mongoose";
 import { sendErrorResponse, sendSuccessResponse } from "@/repository/response";
@@ -26,8 +26,6 @@ type Applicant = {
   communicationLanguage?: unknown;
   status?: unknown;
   travelReimbursement?: unknown;
-  country?: unknown;
-  city?: unknown;
 };
 
 /** The admin-only travel fields a decision writes. Never read or accepted by the registration app. */
@@ -49,7 +47,7 @@ export const PATCH = async (req: NextRequest, { params }: { params: Promise<{ ap
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
-  if (DECISIONS_PAUSED) return sendErrorResponse("Decisions are paused for now. No status was changed.", null, 423);
+  if (decisionsPaused()) return sendErrorResponse("Decisions are paused for now. No status was changed.", null, 423);
 
   try {
     const { applicationId } = await params;
@@ -58,9 +56,12 @@ export const PATCH = async (req: NextRequest, { params }: { params: Promise<{ ap
     const body: unknown = await req.json().catch(() => null);
     const input = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
 
-    // Only the action is read: travel is decided from the stored city, never from the request.
     const action = input.action;
     if (typeof action !== "string" || !Object.hasOwn(ACTIONS, action)) return sendErrorResponse("Invalid action", null, 400);
+
+    // Only an admission carries a travel decision. It is validated before any database access.
+    const travel = action === "admit" ? parseTravelDecision(input.travelReimbursement) : ({ ok: true, decision: null } as const);
+    if (!travel.ok) return sendErrorResponse(travel.error, null, 400);
 
     // The decision email needs the event email settings (not EVENT_ID or EVENT_MEALS) and the sender/reply-to
     // settings: refuse before writing anything if they are broken, rather than save a decision whose email can only fail.
@@ -81,9 +82,19 @@ export const PATCH = async (req: NextRequest, { params }: { params: Promise<{ ap
     if (typeof readStatus !== "string" || !DECIDABLE_STATUSES.includes(readStatus)) {
       return sendErrorResponse(`A decision can't be made on an application that is ${String(readStatus ?? "unknown")}`, null, 409);
     }
-    // An admitted applicant who asked gets their city's amount (lib/conuhacks/travel-decision.ts).
-    const travel = action === "admit" ? travelDecisionFor(application) : null;
-    const { set, unset } = travelUpdate(action as Action, travel);
+    // Travel reimbursement applicants are the president's alone, whatever the decision (organizers, 2026-12).
+    const asksTravel = application.travelReimbursement === true;
+    if (asksTravel && !isTravelReviewer(auth.admin.email)) {
+      return sendErrorResponse(`Only the president (${TRAVEL_REVIEWER_EMAIL}) can decide on a travel reimbursement applicant`, null, 403);
+    }
+    if (asksTravel && action === "admit" && !travel.decision) {
+      return sendErrorResponse("Choose a travel reimbursement amount (or none) to admit this applicant", null, 400);
+    }
+    if (!asksTravel && travel.decision) {
+      return sendErrorResponse("This applicant didn't ask for travel reimbursement", null, 409);
+    }
+
+    const { set, unset } = travelUpdate(action as Action, travel.decision);
     const update = {
       $set: { ...set, processedBy: auth.admin.email, processedAt: new Date(), status: ACTIONS[action as Action] },
       ...(unset ? { $unset: unset } : {}),
@@ -99,7 +110,7 @@ export const PATCH = async (req: NextRequest, { params }: { params: Promise<{ ap
 
     try {
       // In the applicant's language and name as read before the write (the write changes neither).
-      const sent = await sendDecisionEmail(ACTIONS[action as Action], application, config, travel ?? undefined);
+      const sent = await sendDecisionEmail(ACTIONS[action as Action], application, config, travel.decision ?? undefined);
       if (!sent) console.log("Decision email not sent, but the status was updated");
     } catch (error) {
       console.error("Error sending the decision email:", describeError(error));

@@ -4,6 +4,7 @@ import connectMongoDB from "@/repository/mongoose";
 import { sendErrorResponse, sendSuccessResponse } from "@/repository/response";
 import Admin from "@/repository/models/admin";
 import Application from "@/repository/models/application";
+import { isTravelReviewer, TRAVEL_REVIEWER_EMAIL } from "@/lib/conuhacks/travel-decision";
 import { requireAdmin } from "@/lib/require-admin";
 
 const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
@@ -11,7 +12,8 @@ const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
 /**
  * POST: a super admin gives the selected applications, and every teammate of theirs, to one admin.
  * Each application leaves whichever other admin's list held it. A few bulk queries, whatever the
- * selection size, and nothing is written until every selected application is found.
+ * selection size, and nothing is written until every selected application is found. A travel
+ * reimbursement applicant, and so their whole team, may only go to the president.
  */
 export const POST = async (req: NextRequest) => {
   try {
@@ -37,7 +39,8 @@ export const POST = async (req: NextRequest) => {
     }
 
     const selectedIds = [...new Set(selectedApplicants as string[])];
-    const selected = await Application.find({ _id: { $in: selectedIds } }).select("_id teamId").lean<{ _id: unknown; teamId?: string }[]>();
+    type Row = { _id: unknown; teamId?: string; travelReimbursement?: boolean | null };
+    const selected = await Application.find({ _id: { $in: selectedIds } }).select("_id teamId travelReimbursement").lean<Row[]>();
     if (selected.length !== selectedIds.length) {
       return sendErrorResponse("Applicant not found", null, 404);
     }
@@ -45,8 +48,16 @@ export const POST = async (req: NextRequest) => {
     // Teammates come from the applications' own teamId, so a stale team member list can't add a missing id.
     const teamIds = [...new Set(selected.map((app) => app.teamId).filter((id): id is string => Boolean(id)))];
     const teammates =
-      teamIds.length > 0 ? await Application.find({ teamId: { $in: teamIds } }).select("_id").lean<{ _id: unknown }[]>() : [];
+      teamIds.length > 0 ? await Application.find({ teamId: { $in: teamIds } }).select("_id travelReimbursement").lean<Row[]>() : [];
     const ids = [...new Set([...selectedIds, ...teammates.map((app) => String(app._id))])];
+
+    if ([...selected, ...teammates].some((app) => app.travelReimbursement === true) && !isTravelReviewer(selectedAdminEmail)) {
+      return sendErrorResponse(
+        `Travel reimbursement applicants, and their teams, can only be assigned to the president (${TRAVEL_REVIEWER_EMAIL})`,
+        null,
+        400
+      );
+    }
 
     await Admin.updateMany({ email: { $ne: selectedAdminEmail } }, { $pull: { assignedApplications: { $in: ids } } });
     await Promise.all([

@@ -4,34 +4,29 @@ import { createFindByIdMock } from "@/test/admin-lookup";
 
 const applicationModel = vi.hoisted(() => ({ findById: vi.fn(), findOneAndUpdate: vi.fn() }));
 const emails = vi.hoisted(() => ({ sendDecisionEmail: vi.fn(async () => true) }));
-const pause = vi.hoisted(() => ({ value: false }));
 
 vi.mock("@/repository/mongoose", () => ({ default: vi.fn() }));
 vi.mock("@/repository/models/admin", () => ({ default: { findById: createFindByIdMock() } }));
 vi.mock("@/repository/models/application", () => ({ default: applicationModel }));
-vi.mock("@/lib/status", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/status")>()),
-  get DECISIONS_PAUSED() {
-    return pause.value;
-  },
-}));
 vi.mock("@/utils/applicantEmails", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/utils/applicantEmails")>()), ...emails }));
 
 import * as status from "@/app/api/(group)/status/[applicationId]/route";
+import { TRAVEL_REVIEWER_EMAIL } from "@/lib/conuhacks/travel-decision";
 import { runGuardCases } from "@/test/guard-cases";
 import { NON_SUPER_ADMIN_ID, TEST_ADMIN_EMAIL, adminCookie, buildRequest, routeContext } from "@/test/http";
 
 const APP_ID = "64c000000000000000000001";
 const APPLICANT = { _id: APP_ID, email: "hacker@test.dev", firstName: "H", lastName: "K", status: "Submitted", travelReimbursement: false };
+const TRAVEL_ASKER = { ...APPLICANT, travelReimbursement: true };
 
 runGuardCases([
   { name: "PATCH /api/status/[id]", handler: status.PATCH, method: "PATCH", url: `/api/status/${APP_ID}`, level: "any", params: { applicationId: APP_ID } },
 ]);
 
-/** Signs in as the super admin by default; `regular: true` signs in as a DB-confirmed regular admin. */
-async function patch(body: unknown, options: { id?: string; regular?: boolean } = {}) {
+/** Signs in as a super admin by default; `regular: true` as a DB-confirmed regular admin, `president: true` as the president. */
+async function patch(body: unknown, options: { id?: string; regular?: boolean; president?: boolean } = {}) {
   const id = options.id ?? APP_ID;
-  const cookie = await adminCookie(options.regular ? { adminId: NON_SUPER_ADMIN_ID } : {});
+  const cookie = await adminCookie(options.regular ? { adminId: NON_SUPER_ADMIN_ID } : options.president ? { email: TRAVEL_REVIEWER_EMAIL } : {});
   return status.PATCH(buildRequest(`/api/status/${id}`, { method: "PATCH", cookie, body }), routeContext({ applicationId: id }));
 }
 
@@ -43,6 +38,7 @@ const EMAIL_ENV = {
 
 function stubEnv(env: Record<string, string>) {
   for (const name of ["EVENT_ID", "EVENT_MEALS", ...Object.keys(EMAIL_ENV)]) vi.stubEnv(name, env[name] ?? "");
+  vi.stubEnv("DECISIONS_PAUSED", "false");
 }
 
 afterEach(() => {
@@ -50,7 +46,6 @@ afterEach(() => {
 });
 
 beforeEach(() => {
-  pause.value = false;
   applicationModel.findById.mockClear();
   emails.sendDecisionEmail.mockClear();
   stubEnv(EMAIL_ENV);
@@ -118,15 +113,15 @@ describe("PATCH /api/status/[applicationId]", () => {
     expect(emails.sendDecisionEmail).toHaveBeenCalledWith("Waitlisted", APPLICANT, expect.objectContaining({ registrationUrl: EMAIL_ENV.REGISTRATION_URL }), undefined);
   });
 
-  it("approves the stored city's amount when admitting a travel asker, and passes it to the admission email", async () => {
-    applicationModel.findById.mockResolvedValue({ ...APPLICANT, travelReimbursement: true, country: "CA", city: "Toronto" });
-    // A client-sent decision is ignored: travel comes from the stored city only.
-    const res = await patch({ action: "admit", travelReimbursement: { approved: true, amount: 150, currency: "USD" } }, { regular: true });
+  it("admits a travel asker with the amount the president chose, in CAD, and passes it to the admission email", async () => {
+    applicationModel.findById.mockResolvedValue(TRAVEL_ASKER);
+    const res = await patch({ action: "admit", travelReimbursement: { approved: true, amount: 100, currency: "USD" } }, { president: true });
 
     expect(res.status).toBe(200);
     expect(applicationModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
       $set: expect.objectContaining({
         status: "Admitted",
+        processedBy: TRAVEL_REVIEWER_EMAIL,
         isTravelReimbursementApproved: true,
         travelReimbursementAmount: 100,
         travelReimbursementCurrency: "CAD",
@@ -135,9 +130,9 @@ describe("PATCH /api/status/[applicationId]", () => {
     expect(emails.sendDecisionEmail).toHaveBeenCalledWith("Admitted", expect.anything(), expect.anything(), { approved: true, amount: 100, currency: "CAD" });
   });
 
-  it("declines travel for a Quebec resident who asked, clearing any stale amount", async () => {
-    applicationModel.findById.mockResolvedValue({ ...APPLICANT, travelReimbursement: true, country: "CA", city: "Montreal" });
-    await patch({ action: "admit" });
+  it("lets the president admit a travel asker without reimbursement, clearing any stale amount", async () => {
+    applicationModel.findById.mockResolvedValue(TRAVEL_ASKER);
+    await patch({ action: "admit", travelReimbursement: { approved: false } }, { president: true });
 
     expect(emails.sendDecisionEmail).toHaveBeenCalledWith("Admitted", expect.anything(), expect.anything(), { approved: false });
     expect(applicationModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
@@ -146,10 +141,39 @@ describe("PATCH /api/status/[applicationId]", () => {
     });
   });
 
-  it("admits an applicant who didn't ask without touching the travel fields", async () => {
-    applicationModel.findById.mockResolvedValue({ ...APPLICANT, travelReimbursement: null, country: "CA", city: "Toronto" });
-    const res = await patch({ action: "admit", travelReimbursement: { approved: true, amount: 100, currency: "CAD" } });
+  it("refuses any decision on a travel asker by anyone but the president, super admins included", async () => {
+    applicationModel.findById.mockResolvedValue(TRAVEL_ASKER);
+    for (const [body, options] of [
+      [{ action: "admit", travelReimbursement: { approved: true, amount: 50 } }, {}],
+      [{ action: "waitlist" }, {}],
+      [{ action: "reject" }, { regular: true }],
+    ] as const) {
+      expect((await patch(body, options)).status).toBe(403);
+    }
+    expect(applicationModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(emails.sendDecisionEmail).not.toHaveBeenCalled();
+  });
 
+  it("requires one of the guideline amounts (or none) to admit a travel asker", async () => {
+    applicationModel.findById.mockResolvedValue(TRAVEL_ASKER);
+    for (const travelReimbursement of [undefined, { approved: true, amount: 75 }, { approved: true }, { approved: "yes" }, "150"]) {
+      expect((await patch({ action: "admit", travelReimbursement }, { president: true })).status).toBe(400);
+    }
+    expect(applicationModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("lets the president waitlist a travel asker, clearing any stored approval", async () => {
+    applicationModel.findById.mockResolvedValue(TRAVEL_ASKER);
+    expect((await patch({ action: "waitlist" }, { president: true })).status).toBe(200);
+    expect(applicationModel.findOneAndUpdate.mock.calls[0][1].$unset).toEqual(TRAVEL_DECISION_UNSET);
+  });
+
+  it("refuses a travel decision for an applicant who didn't ask, and admits them without one", async () => {
+    applicationModel.findById.mockResolvedValue({ ...APPLICANT, travelReimbursement: null });
+    expect((await patch({ action: "admit", travelReimbursement: { approved: true, amount: 100 } })).status).toBe(409);
+    expect(applicationModel.findOneAndUpdate).not.toHaveBeenCalled();
+
+    const res = await patch({ action: "admit" });
     expect(res.status).toBe(200);
     const update = applicationModel.findOneAndUpdate.mock.calls[0][1];
     expect(update.$set).not.toHaveProperty("isTravelReimbursementApproved");
@@ -168,7 +192,7 @@ describe("PATCH /api/status/[applicationId]", () => {
   });
 
   it("refuses every decision with 423 while decisions are paused, before any read or write", async () => {
-    pause.value = true;
+    vi.stubEnv("DECISIONS_PAUSED", "true");
     for (const action of ["admit", "waitlist", "reject"]) expect((await patch({ action })).status).toBe(423);
     expect(applicationModel.findById).not.toHaveBeenCalled();
     expect(emails.sendDecisionEmail).not.toHaveBeenCalled();

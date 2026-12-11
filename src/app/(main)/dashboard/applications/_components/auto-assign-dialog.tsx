@@ -21,6 +21,8 @@ type AutoAssignStats = {
   toTeamReviewer?: number;
   /** Of those, how many another reviewer holds now. */
   movedToTeamReviewer?: number;
+  /** Of toTeamReviewer, the travel reimbursement askers and their teams, who go to the president. */
+  toTravelReviewer?: number;
 } | null;
 
 type AutoAssignDialogProps = {
@@ -35,6 +37,7 @@ export function AutoAssignDialog({ open, onOpenChange, stats, onConfirm, autoAss
   const unassigned = stats?.unassignedCount ?? 0;
   const toBalance = stats?.toBalance ?? 0;
   const toTeamReviewer = stats?.toTeamReviewer ?? 0;
+  const toPresident = stats?.toTravelReviewer ?? 0;
   const moved = stats?.movedToTeamReviewer ?? 0;
   const reviewers = stats?.reviewerCount ?? 0;
   const estimatedPerReviewer = reviewers > 0 ? Math.ceil(toBalance / reviewers) : 0;
@@ -56,7 +59,8 @@ export function AutoAssignDialog({ open, onOpenChange, stats, onConfirm, autoAss
                 <li>Unassigned applications: {unassigned}</li>
                 <li>Available reviewers: {reviewers}</li>
                 <li>Estimated per reviewer: ~{estimatedPerReviewer}</li>
-                {toTeamReviewer > 0 && <li>Joining their team&apos;s existing reviewer: {toTeamReviewer}</li>}
+                {toPresident > 0 && <li>Travel reimbursement applicants and their teams, to the president: {toPresident}</li>}
+                {toTeamReviewer - toPresident > 0 && <li>Joining their team&apos;s existing reviewer: {toTeamReviewer - toPresident}</li>}
               </ul>
               <div className="text-muted-foreground mt-3 text-xs">
                 Note: Team members will be assigned together to the same reviewer.

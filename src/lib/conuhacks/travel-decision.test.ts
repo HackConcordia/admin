@@ -1,59 +1,53 @@
 import { describe, expect, it } from "vitest";
 
-import { Cities } from "@/constants/Cities";
-import { travelAmountFor, travelDecisionFor } from "@/lib/conuhacks/travel-decision";
+import { TRAVEL_AMOUNT_OPTIONS, TRAVEL_REVIEWER_EMAIL, isTravelReviewer, parseTravelDecision } from "@/lib/conuhacks/travel-decision";
 
-describe("travelAmountFor", () => {
-  it.each([
-    ["Ottawa", 50],
-    ["Kingston", 50],
-    ["Cornwall", 50],
-    ["Toronto", 100],
-    ["Mississauga", 100],
-    ["Peterborough", 100],
-    ["Waterloo", 150],
-    ["Hamilton", 150],
-    ["London", 150],
-    ["Vancouver", 150],
-    ["other-canada", 150],
-  ])("pays %s residents %i CAD", (city, amount) => {
-    expect(travelAmountFor("CA", city)).toBe(amount);
+describe("parseTravelDecision", () => {
+  it("accepts no decision", () => {
+    expect(parseTravelDecision(undefined)).toEqual({ ok: true, decision: null });
+    expect(parseTravelDecision(null)).toEqual({ ok: true, decision: null });
   });
 
-  it("pays nothing to Quebec residents", () => {
-    expect(travelAmountFor("CA", "Montreal")).toBeNull();
-    expect(travelAmountFor("CA", "other-quebec")).toBeNull();
-  });
-
-  it("pays the furthest tier outside Canada, whatever the city field says", () => {
-    expect(travelAmountFor("US", "")).toBe(150);
-    expect(travelAmountFor("FR", "Ottawa")).toBe(150);
-  });
-
-  it("only names cities that exist in the form's list, so a typo can't silently pay 150", () => {
-    const values = new Set(Cities("en").map((city) => city.value));
-    for (const city of ["Ottawa", "Kanata", "Kingston", "Cornwall", "Brockville", "Toronto", "Etobicoke", "Quinte West", "Richmond Hill"]) {
-      expect(values.has(city), city).toBe(true);
-      expect(travelAmountFor("CA", city)).toBeLessThan(150);
-    }
-  });
-});
-
-describe("travelDecisionFor", () => {
-  it("decides nothing for an applicant who didn't ask", () => {
-    expect(travelDecisionFor({ travelReimbursement: false, country: "CA", city: "Toronto" })).toBeNull();
-    expect(travelDecisionFor({ travelReimbursement: null })).toBeNull();
-  });
-
-  it("approves the city's amount in CAD", () => {
-    expect(travelDecisionFor({ travelReimbursement: true, country: "CA", city: "Toronto" })).toEqual({
-      approved: true,
-      amount: 100,
-      currency: "CAD",
+  it.each([50, 100, 150])("approves %i, always in CAD whatever currency is sent", (amount) => {
+    expect(parseTravelDecision({ approved: true, amount, currency: "USD" })).toEqual({
+      ok: true,
+      decision: { approved: true, amount, currency: "CAD" },
     });
   });
 
-  it("declines a Quebec resident who asked anyway", () => {
-    expect(travelDecisionFor({ travelReimbursement: true, country: "CA", city: "Laval" })).toEqual({ approved: false });
+  it("accepts admitting without reimbursement", () => {
+    expect(parseTravelDecision({ approved: false, amount: 150 })).toEqual({ ok: true, decision: { approved: false } });
+  });
+
+  it.each([
+    ["an amount outside the guideline", { approved: true, amount: 75 }],
+    ["an amount over the maximum", { approved: true, amount: 200 }],
+    ["an amount as text", { approved: true, amount: "150" }],
+    ["no amount", { approved: true }],
+    ["no approval flag", { amount: 50 }],
+    ["an array", [50]],
+    ["a bare number", 50],
+  ])("refuses %s", (_label, value) => {
+    expect(parseTravelDecision(value).ok).toBe(false);
+  });
+});
+
+describe("TRAVEL_AMOUNT_OPTIONS", () => {
+  it("follows the guideline, with an example for each amount", () => {
+    expect(TRAVEL_AMOUNT_OPTIONS.map((option) => option.amount)).toEqual([50, 100, 150]);
+    expect(TRAVEL_AMOUNT_OPTIONS.map((option) => option.example)).toEqual([
+      "e.g. Ottawa, Kingston",
+      "e.g. Toronto",
+      "e.g. Waterloo, Hamilton, London, or anything further",
+    ]);
+  });
+});
+
+describe("isTravelReviewer", () => {
+  it("is the president's account only, ignoring case and spaces", () => {
+    expect(isTravelReviewer(TRAVEL_REVIEWER_EMAIL)).toBe(true);
+    expect(isTravelReviewer(" President.HackConcordia@ECAConcordia.ca ")).toBe(true);
+    expect(isTravelReviewer("vp.hackconcordia@ecaconcordia.ca")).toBe(false);
+    expect(isTravelReviewer(undefined)).toBe(false);
   });
 });

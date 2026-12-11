@@ -4,7 +4,13 @@ export type AssignableApplication = {
   _id: { toString(): string } | string;
   teamId?: string | null;
   processedBy?: string | null;
+  travelReimbursement?: boolean | null;
 };
+
+/** Teams with at least one travel reimbursement asker: the whole team goes to the travel reviewer. */
+export function travelTeamIds(members: readonly AssignableApplication[]): Set<string> {
+  return new Set(members.filter((app) => app.teamId && app.travelReimbursement === true).map((app) => app.teamId as string));
+}
 
 /**
  * Application id → email of the admin whose list (`assignedApplications`) holds it. That list is
@@ -67,6 +73,8 @@ export function planAutoAssign(
   submitted: readonly AssignableApplication[],
   reviewerByTeam: ReadonlyMap<string, string>,
   holders: ReadonlyMap<string, string>,
+  /** Who gets a travel reimbursement asker without a team (teams are routed through reviewerByTeam). */
+  travelReviewer?: string,
 ): AutoAssignPlan {
   const toTeamReviewer = new Map<string, string[]>();
   const moved: string[] = [];
@@ -75,7 +83,11 @@ export function planAutoAssign(
   for (const app of submitted) {
     const id = app._id.toString();
     const holder = holders.get(id);
-    const teamReviewer = app.teamId ? reviewerByTeam.get(app.teamId) : undefined;
+    const teamReviewer = app.teamId
+      ? reviewerByTeam.get(app.teamId)
+      : app.travelReimbursement === true
+        ? travelReviewer
+        : undefined;
 
     if (teamReviewer) {
       if (holder === teamReviewer) continue;

@@ -22,9 +22,10 @@ vi.mock("@/repository/models/application", () => ({ default: applicationModel })
 vi.mock("@/repository/models/team", () => ({ default: teamModel }));
 
 import * as autoAssign from "@/app/api/(group)/admin/auto-assign-applications/route";
+import { TRAVEL_REVIEWER_EMAIL } from "@/lib/conuhacks/travel-decision";
 import { adminCookie, buildRequest } from "@/test/http";
 
-type Row = { _id: string; teamId?: string; processedBy?: string; status?: string };
+type Row = { _id: string; teamId?: string; processedBy?: string; status?: string; travelReimbursement?: boolean };
 
 const query = (rows: unknown[]) => ({ select: () => ({ lean: () => ({ exec: async () => rows }) }) });
 
@@ -124,6 +125,32 @@ describe("POST /api/admin/auto-assign-applications", () => {
     expect(body.data.totalAssigned).toBe(0);
   });
 
+  it("sends travel askers and their whole team to the president, even when another reviewer holds them", async () => {
+    mockAdmins(["r1@test.dev", "r2@test.dev"], [TRAVEL_REVIEWER_EMAIL], { "r1@test.dev": ["owner", "mate"] });
+    mockTeams({ t1: "owner" });
+    mockApplications([
+      { _id: "owner", teamId: "t1", processedBy: "r1@test.dev" },
+      { _id: "mate", teamId: "t1", processedBy: "r1@test.dev", travelReimbursement: true },
+      { _id: "joiner", teamId: "t1" },
+      { _id: "solo", travelReimbursement: true },
+      { _id: "plain" },
+    ]);
+
+    const body = await (await autoAssign.POST(await authed("POST"))).json();
+    const result = assignments();
+
+    expect(result).toMatchObject({ owner: TRAVEL_REVIEWER_EMAIL, mate: TRAVEL_REVIEWER_EMAIL, joiner: TRAVEL_REVIEWER_EMAIL, solo: TRAVEL_REVIEWER_EMAIL });
+    expect(["r1@test.dev", "r2@test.dev"]).toContain(result.plain);
+    expect(adminModel.updateMany).toHaveBeenCalledWith({}, { $pull: { assignedApplications: { $in: ["owner", "mate"] } } });
+    expect(body.data.movedToTeamReviewer).toBe(2);
+  });
+
+  it("answers 400 when travel askers need the president but no such admin exists", async () => {
+    mockApplications([{ _id: "solo", travelReimbursement: true }]);
+    expect((await autoAssign.POST(await authed("POST"))).status).toBe(400);
+    expect(applicationModel.updateMany).not.toHaveBeenCalled();
+  });
+
   it("answers 400 when there are groups to balance but no regular reviewers", async () => {
     mockAdmins([], ["boss@test.dev"]);
     mockApplications([{ _id: "s1" }]);
@@ -132,7 +159,7 @@ describe("POST /api/admin/auto-assign-applications", () => {
 });
 
 describe("GET /api/admin/auto-assign-applications preview", () => {
-  it("counts what would be balanced and what follows an existing team reviewer", async () => {
+  it("counts what would be balanced, what follows an existing team reviewer and what goes to the president", async () => {
     mockAdmins(["r1@test.dev", "r2@test.dev"], [], { "r1@test.dev": ["owner"] });
     mockTeams({ t1: "owner" });
     mockApplications([
@@ -140,10 +167,11 @@ describe("GET /api/admin/auto-assign-applications preview", () => {
       { _id: "joiner", teamId: "t1" },
       { _id: "s1" },
       { _id: "s2" },
+      { _id: "t1", travelReimbursement: true },
     ]);
 
     const body = await (await autoAssign.GET(await authed())).json();
 
-    expect(body.data).toEqual({ unassignedCount: 3, reviewerCount: 2, toBalance: 2, toTeamReviewer: 1, movedToTeamReviewer: 0 });
+    expect(body.data).toEqual({ unassignedCount: 4, reviewerCount: 2, toBalance: 2, toTeamReviewer: 2, movedToTeamReviewer: 0, toTravelReviewer: 1 });
   });
 });

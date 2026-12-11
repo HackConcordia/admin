@@ -57,10 +57,13 @@ export function isSameStatus(a: unknown, b: unknown): boolean {
 export const DECISION_STATUSES: readonly string[] = ["Admitted", "Waitlisted", "Refused"];
 
 /**
- * Admit / Waitlist / Reject are paused: the detail view greys them out and PATCH /api/status refuses
- * them, so no decision email goes out early. Set to false to open decisions.
+ * Whether Admit / Waitlist / Reject are paused: the detail view greys them out and PATCH /api/status
+ * refuses them, so no decision email goes out early. Server only: set by the DECISIONS_PAUSED env
+ * variable, read on every request. Paused unless it is "false", so a missing variable stays safe.
  */
-export const DECISIONS_PAUSED = true;
+export function decisionsPaused(env: Record<string, string | undefined> = process.env): boolean {
+  return env.DECISIONS_PAUSED?.trim().toLowerCase() !== "false";
+}
 
 /** Statuses that may join a team: Submitted and beyond, except declined and refused. */
 export const TEAM_ELIGIBLE_STATUSES: readonly string[] = ["Submitted", "Admitted", "Waitlisted", "Confirmed", ...CHECKED_IN_STATUSES];
