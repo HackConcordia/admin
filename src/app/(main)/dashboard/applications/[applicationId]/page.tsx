@@ -6,6 +6,8 @@ import mongoose from "mongoose";
 import { COOKIE_NAME, verifyAuthToken } from "@/lib/auth-token";
 import { toApplicationDetails, type TeamData } from "@/lib/conuhacks/application-details";
 import { redactSensitiveApplicantFields } from "@/lib/conuhacks/redact-applicant-fields";
+import { isTravelReviewer } from "@/lib/conuhacks/travel-decision";
+import { decisionsPaused } from "@/lib/status";
 import { fetchIsSuperAdmin } from "@/lib/require-admin";
 import Application from "@/repository/models/application";
 import Team from "@/repository/models/team";
@@ -15,16 +17,20 @@ import ApplicationView from "./view";
 
 export const dynamic = "force-dynamic";
 
-/** Same rule as the API (src/lib/require-admin.ts): super-admin status comes from the database, not the JWT claim. */
-async function getIsSuperAdminSSR(): Promise<boolean> {
+/**
+ * Same rules as the API: super-admin status comes from the database, not the JWT claim
+ * (src/lib/require-admin.ts), and only the president decides travel applicants (status route).
+ */
+async function getViewerSSR(): Promise<{ isSuperAdmin: boolean; canDecideTravel: boolean }> {
   try {
     const token = (await cookies()).get(COOKIE_NAME)?.value;
-    if (!token) return false;
+    if (!token) return { isSuperAdmin: false, canDecideTravel: false };
     const payload = await verifyAuthToken(token);
-    if (!payload) return false;
-    return (await fetchIsSuperAdmin(payload.adminId)) === true;
+    if (!payload) return { isSuperAdmin: false, canDecideTravel: false };
+    const isSuperAdmin = await fetchIsSuperAdmin(payload.adminId);
+    return { isSuperAdmin: isSuperAdmin === true, canDecideTravel: isSuperAdmin !== null && isTravelReviewer(payload.email) };
   } catch {
-    return false;
+    return { isSuperAdmin: false, canDecideTravel: false };
   }
 }
 
@@ -62,11 +68,19 @@ export default async function Page({ params }: { params: Promise<{ applicationId
   if (!doc) return notFound();
 
   const rawDetails = toApplicationDetails(doc);
-  const [teamData, isSuperAdmin] = await Promise.all([getTeamData(rawDetails.teamId ?? ""), getIsSuperAdminSSR()]);
+  const [teamData, { isSuperAdmin, canDecideTravel }] = await Promise.all([getTeamData(rawDetails.teamId ?? ""), getViewerSSR()]);
   // Never send shirtSize/dietaryRestrictions/gender/pronouns etc. to a non-super admin's browser,
   // even though the view also hides them: server-side redaction is what actually keeps them out
   // of the page's initial HTML/RSC payload, not just out of the rendered UI.
   const application = redactSensitiveApplicantFields(rawDetails, isSuperAdmin);
 
-  return <ApplicationView application={application} teamData={teamData} isSuperAdmin={isSuperAdmin} />;
+  return (
+    <ApplicationView
+      application={application}
+      teamData={teamData}
+      isSuperAdmin={isSuperAdmin}
+      canDecideTravel={canDecideTravel}
+      decisionsPaused={decisionsPaused()}
+    />
+  );
 }

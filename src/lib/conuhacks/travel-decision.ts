@@ -1,35 +1,37 @@
 /**
- * The admin's travel reimbursement decision shape and limits. The registration app never declares,
- * reads or accepts these fields. Client-safe: the decision dialog shares the limits.
- *
- * This module only validates the shape of a decision. WHO may submit one (super admins only, decided
- * from the database) is enforced by the status route, not here.
+ * ConUHacks XI travel reimbursement (organizers, 2026-12): applicants who ask for it, and their
+ * teams, are assigned to and decided by the president only. On admit the president picks one of
+ * three CAD amounts (or none) from the guideline. The registration app never declares, reads or
+ * accepts the decision fields. Client-safe: the admit dialog shares the options.
  */
-export const TRAVEL_CURRENCIES = ["CAD", "USD"] as const;
-export type TravelCurrency = (typeof TRAVEL_CURRENCIES)[number];
+export const TRAVEL_CURRENCY = "CAD";
 
-/** Per-person maximum (ConUHacks X: $150 CAD / $100 USD). Change here once ECA confirms XI's amounts. */
-export const TRAVEL_AMOUNT_LIMITS: Readonly<Record<TravelCurrency, number>> = { CAD: 150, USD: 100 };
-export const MAX_TRAVEL_AMOUNT = Math.max(...Object.values(TRAVEL_AMOUNT_LIMITS));
+/** The only admin who may be assigned or decide a travel reimbursement applicant. */
+export const TRAVEL_REVIEWER_EMAIL = "president.hackconcordia@ecaconcordia.ca";
 
-export const isTravelCurrency = (value: unknown): value is TravelCurrency =>
-  typeof value === "string" && (TRAVEL_CURRENCIES as readonly string[]).includes(value);
+export const isTravelReviewer = (email: unknown): boolean =>
+  typeof email === "string" && email.trim().toLowerCase() === TRAVEL_REVIEWER_EMAIL;
 
-export type TravelDecision = { approved: true; amount: number; currency: TravelCurrency } | { approved: false };
+/** The guideline: per-person amounts with the cities they cover. */
+export const TRAVEL_AMOUNT_OPTIONS = [
+  { amount: 50, example: "e.g. Ottawa, Kingston" },
+  { amount: 100, example: "e.g. Toronto" },
+  { amount: 150, example: "e.g. Waterloo, Hamilton, London, or anything further" },
+] as const;
+
+const TRAVEL_AMOUNTS: readonly number[] = TRAVEL_AMOUNT_OPTIONS.map((option) => option.amount);
+
+export type TravelDecision = { approved: true; amount: number; currency: string } | { approved: false };
 export type TravelDecisionResult = { ok: true; decision: TravelDecision | null } | { ok: false; error: string };
 
-const INVALID = "Invalid travel reimbursement decision";
-
+/** Validates a client-sent decision: `{ approved: false }` or `{ approved: true, amount: 50 | 100 | 150 }`, always CAD. */
 export function parseTravelDecision(value: unknown): TravelDecisionResult {
   if (value === undefined || value === null) return { ok: true, decision: null };
-  if (typeof value !== "object" || Array.isArray(value)) return { ok: false, error: INVALID };
-  const { approved, amount, currency } = value as Record<string, unknown>;
+  if (typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "Invalid travel reimbursement decision" };
+  const { approved, amount } = value as Record<string, unknown>;
   if (approved === false) return { ok: true, decision: { approved: false } };
-  if (approved !== true) return { ok: false, error: INVALID };
-  if (!isTravelCurrency(currency)) return { ok: false, error: "Travel reimbursement currency must be CAD or USD" };
-  const limit = TRAVEL_AMOUNT_LIMITS[currency];
-  if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 1 || amount > limit) {
-    return { ok: false, error: `Travel reimbursement amount must be a whole number from 1 to ${limit} ${currency}` };
+  if (approved !== true || typeof amount !== "number" || !TRAVEL_AMOUNTS.includes(amount)) {
+    return { ok: false, error: `Travel reimbursement must be ${TRAVEL_AMOUNTS.join(", ")} ${TRAVEL_CURRENCY} or none` };
   }
-  return { ok: true, decision: { approved: true, amount, currency } };
+  return { ok: true, decision: { approved: true, amount, currency: TRAVEL_CURRENCY } };
 }

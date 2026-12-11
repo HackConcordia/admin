@@ -6,7 +6,7 @@ import Application from "@/repository/models/application";
 import connectMongoDB from "@/repository/mongoose";
 import { sendErrorResponse, sendSuccessResponse } from "@/repository/response";
 import { requireAdmin } from "@/lib/require-admin";
-import { CHECKED_IN_STATUSES } from "@/lib/status";
+import { TEAM_ELIGIBLE_STATUSES as ALLOWED_STATUSES } from "@/lib/status";
 
 export const dynamic = "force-dynamic";
 
@@ -14,9 +14,6 @@ export const dynamic = "force-dynamic";
 function generateTeamCode(): string {
   return crypto.randomBytes(3).toString("hex");
 }
-
-// Statuses that allow a user to join a team (Submitted and beyond, excluding declined/refused)
-const ALLOWED_STATUSES = ["Submitted", "Admitted", "Waitlisted", "Confirmed", ...CHECKED_IN_STATUSES];
 
 interface CreateTeamRequest {
   teamName: string;

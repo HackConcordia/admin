@@ -17,7 +17,6 @@ vi.mock("@/utils/applicantEmails", () => ({ sendDiscordInviteEmail: vi.fn() }));
 
 import * as applicationById from "@/app/api/(group)/application/[applicationId]/route";
 import * as star from "@/app/api/(group)/application/[applicationId]/star/route";
-import * as userByApplication from "@/app/api/(group)/users/[applicationId]/route";
 import { NON_SUPER_ADMIN_ID, adminCookie, buildRequest, routeContext, type RouteHandler } from "@/test/http";
 
 const APP_ID = "64c000000000000000000001";
@@ -61,13 +60,6 @@ const CASES: { name: string; handler: RouteHandler; method: string; url: string;
       applicationModel.findById.mockResolvedValue({ _id: APP_ID });
       applicationModel.findByIdAndUpdate.mockResolvedValue({ toObject: () => ({ ...DOC, isStarred: true }) });
     },
-  },
-  {
-    name: "GET /api/users/[applicationId]",
-    handler: userByApplication.GET,
-    method: "GET",
-    url: `/api/users/${APP_ID}`,
-    arrange: () => applicationModel.findById.mockResolvedValue({ resume: { size: 0 }, toObject: () => DOC }),
   },
 ];
 

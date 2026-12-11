@@ -112,10 +112,6 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { StatusBadge } from "@/components/ui/status-badge";
-import {
-  TravelReimbursementDialog,
-  type TravelReimbursementData,
-} from "@/components/ui/travel-reimbursement-dialog";
 import { QrCodeCheckinDialog } from "@/components/ui/qr-code-checkin-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -169,7 +165,9 @@ import {
 import type { ApplicationDetails, TeamData } from "@/lib/conuhacks/application-details";
 import { formatTravelAnswer } from "@/lib/conuhacks/display";
 import { isQuebecResident } from "@/lib/conuhacks/quebec";
-import { describeTravelDecision, needsTravelDecision } from "@/lib/conuhacks/travel-block";
+import { describeTravelDecision } from "@/lib/conuhacks/travel-block";
+import { TRAVEL_REVIEWER_EMAIL, type TravelDecision } from "@/lib/conuhacks/travel-decision";
+import { TravelReimbursementDialog } from "@/components/ui/travel-reimbursement-dialog";
 import { safeExternalUrl } from "@/lib/safe-external-url";
 
 // Edit-form status options: only statuses the PUT route accepts (never "Not confirmed" and the like).
@@ -225,10 +223,16 @@ export default function ApplicationView({
   application: initial,
   teamData,
   isSuperAdmin,
+  canDecideTravel,
+  decisionsPaused,
 }: {
   application: ApplicationDetails;
   teamData?: TeamData;
   isSuperAdmin: boolean;
+  /** The signed-in admin is the president, the only one who decides travel reimbursement applicants. */
+  canDecideTravel: boolean;
+  /** DECISIONS_PAUSED, read on the server (src/lib/status.ts). */
+  decisionsPaused: boolean;
 }) {
   const router = useRouter();
 
@@ -239,8 +243,6 @@ export default function ApplicationView({
   const [isSaving, setIsSaving] = React.useState<
     null | "admit" | "waitlist" | "reject" | "checkin"
   >(null);
-  const [travelReimbursementDialogOpen, setTravelReimbursementDialogOpen] =
-    React.useState(false);
   const [qrCodeCheckinDialogOpen, setQrCodeCheckinDialogOpen] =
     React.useState(false);
   const [backConfirmationOpen, setBackConfirmationOpen] = React.useState(false);
@@ -295,20 +297,25 @@ export default function ApplicationView({
     }
   }, [isEditMode, application]);
 
-  async function updateStatus(
-    action: "admit" | "waitlist" | "reject",
-    travelReimbursementData?: TravelReimbursementData
-  ) {
+  const asksTravel = application.travelReimbursement === true;
+  const [travelDialogOpen, setTravelDialogOpen] = React.useState(false);
+  // Travel reimbursement applicants are the president's alone; the API enforces it too.
+  const travelLocked = asksTravel && !canDecideTravel;
+  const decisionsDisabled = decisionsPaused || travelLocked;
+  const decisionsTitle = decisionsPaused
+    ? "Decisions are paused for now"
+    : travelLocked
+      ? `Only the president (${TRAVEL_REVIEWER_EMAIL}) can decide on travel reimbursement applicants`
+      : undefined;
+
+  async function updateStatus(action: "admit" | "waitlist" | "reject", travel: TravelDecision | null = null) {
     try {
       setIsSaving(action);
       setError(null);
       const res = await fetch(`/api/status/${application._id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action,
-          travelReimbursement: travelReimbursementData,
-        }),
+        body: JSON.stringify(travel ? { action, travelReimbursement: travel } : { action }),
       });
       if (!res.ok) {
         const text = await res.text();
@@ -316,12 +323,13 @@ export default function ApplicationView({
       }
       const json = await res.json();
       const newStatus = json?.data as string;
+      // Mirrors what the route stored: the chosen amount on admit, cleared otherwise.
       setApplication((prev) => ({
         ...prev,
         status: newStatus,
-        isTravelReimbursementApproved: travelReimbursementData?.approved,
-        travelReimbursementAmount: travelReimbursementData?.amount,
-        travelReimbursementCurrency: travelReimbursementData?.currency,
+        isTravelReimbursementApproved: travel?.approved,
+        travelReimbursementAmount: travel?.approved ? travel.amount : undefined,
+        travelReimbursementCurrency: travel?.approved ? travel.currency : undefined,
       }));
     } catch (e: any) {
       setError(e?.message ?? "Failed to update status");
@@ -331,12 +339,12 @@ export default function ApplicationView({
   }
 
   function handleAdmitClick() {
-    if (needsTravelDecision(application.travelReimbursement, isSuperAdmin)) {
-      setTravelReimbursementDialogOpen(true);
-    } else {
-      setConfirmationAction("admit");
-      setActionConfirmationOpen(true);
+    if (asksTravel) {
+      setTravelDialogOpen(true);
+      return;
     }
+    setConfirmationAction("admit");
+    setActionConfirmationOpen(true);
   }
 
   function handleWaitlistClick() {
@@ -355,11 +363,6 @@ export default function ApplicationView({
 
     updateStatus(confirmationAction);
     setConfirmationAction(null);
-  }
-
-  function handleTravelReimbursementSubmit(data: TravelReimbursementData) {
-    setTravelReimbursementDialogOpen(false);
-    updateStatus("admit", data);
   }
 
   function handleCheckInClick() {
@@ -1178,7 +1181,7 @@ export default function ApplicationView({
                         </Badge>
                       )}
                     </div>
-                    {isSuperAdmin && !isEditMode && application.travelReimbursement === true && (
+                    {!isEditMode && application.travelReimbursement === true && (
                       <div className="space-y-1 md:col-span-2">
                         <div className="text-muted-foreground text-xs">Travel Reimbursement Decision</div>
                         <div
@@ -1186,7 +1189,9 @@ export default function ApplicationView({
                         >
                           {describeTravelDecision(application)}
                         </div>
-                        <div className="text-muted-foreground text-xs">Set when admitting the applicant.</div>
+                        <div className="text-muted-foreground text-xs">
+                          Chosen by the president when admitting: $50, $100 or $150 CAD, or none.
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1450,21 +1455,24 @@ export default function ApplicationView({
 
                         <Button
                           onClick={handleAdmitClick}
-                          disabled={isSaving !== null}
+                          disabled={decisionsDisabled || isSaving !== null}
+                          title={decisionsTitle}
                           variant="default"
                         >
                           <CheckCircle2 /> Admit
                         </Button>
                         <Button
                           onClick={handleWaitlistClick}
-                          disabled={isSaving !== null}
+                          disabled={decisionsDisabled || isSaving !== null}
+                          title={decisionsTitle}
                           variant="secondary"
                         >
                           <Hourglass /> Waitlist
                         </Button>
                         <Button
                           onClick={handleRejectClick}
-                          disabled={isSaving !== null}
+                          disabled={decisionsDisabled || isSaving !== null}
+                          title={decisionsTitle}
                           variant="destructive"
                         >
                           <XCircle /> Reject
@@ -1488,14 +1496,16 @@ export default function ApplicationView({
 
                         <Button
                           onClick={handleAdmitClick}
-                          disabled={isSaving !== null}
+                          disabled={decisionsDisabled || isSaving !== null}
+                          title={decisionsTitle}
                           variant="default"
                         >
                           <CheckCircle2 /> Admit
                         </Button>
                         <Button
                           onClick={handleRejectClick}
-                          disabled={isSaving !== null}
+                          disabled={decisionsDisabled || isSaving !== null}
+                          title={decisionsTitle}
                           variant="destructive"
                         >
                           <XCircle /> Reject
@@ -1534,14 +1544,6 @@ export default function ApplicationView({
           </div>
         </div>
       </div>
-
-      <TravelReimbursementDialog
-        open={travelReimbursementDialogOpen}
-        onOpenChange={setTravelReimbursementDialogOpen}
-        onSubmit={handleTravelReimbursementSubmit}
-        candidateName={`${application.firstName} ${application.lastName}`}
-        quebecResident={isQuebecResident(application.country, application.city)}
-      />
 
       <QrCodeCheckinDialog
         open={qrCodeCheckinDialogOpen}
@@ -1650,6 +1652,14 @@ export default function ApplicationView({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <TravelReimbursementDialog
+        open={travelDialogOpen}
+        onOpenChange={setTravelDialogOpen}
+        onSubmit={(decision) => updateStatus("admit", decision)}
+        candidateName={`${application.firstName} ${application.lastName}`}
+        quebecResident={isQuebecResident(application.country, application.city)}
+      />
     </div>
   );
 }

@@ -53,21 +53,22 @@ describe("requireAdmin", () => {
   });
 
   it("returns the verified payload for a valid admin", async () => {
+    mockAdminLookup({ isSuperAdmin: false });
     const result = await requireAdmin(nextRequest(await cookieFor(false)));
     expect(result).toEqual({ ok: true, admin: { ...ADMIN, isSuperAdmin: false } });
   });
 
   it("works with a plain Request", async () => {
+    mockAdminLookup({ isSuperAdmin: false });
     const req = new Request("http://localhost/api/x", { headers: { cookie: await cookieFor(false) } });
     const result = await requireAdmin(req);
     expect(result.ok).toBe(true);
   });
 
-  it("does not query the database for a non-super-admin check", async () => {
-    adminModel.findById.mockClear();
+  it("returns 401 to a deleted regular admin whose token is still valid", async () => {
+    mockAdminLookup(null);
     const result = await requireAdmin(nextRequest(await cookieFor(false)));
-    expect(result.ok).toBe(true);
-    expect(adminModel.findById).not.toHaveBeenCalled();
+    expect(result.ok ? 200 : result.response.status).toBe(401);
   });
 
   it("returns 403 when the DB says the admin is not a super admin, even though the token claims super", async () => {

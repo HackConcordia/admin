@@ -4,6 +4,7 @@ import {
   APPLICATION_STATUSES,
   CHECKED_IN_STATUS,
   attendanceResponsePool,
+  decisionsPaused,
   isCheckedInStatus,
   mergeCheckedInCounts,
   withLegacyCheckedIn,
@@ -67,5 +68,16 @@ describe("isSameStatus", () => {
     expect(isSameStatus("Admitted", "Admitted")).toBe(true);
     expect(isSameStatus("Admitted", "Confirmed")).toBe(false);
     expect(isSameStatus(undefined, "Confirmed")).toBe(false);
+  });
+});
+
+describe("decisionsPaused", () => {
+  it("opens decisions only when DECISIONS_PAUSED is false", () => {
+    expect(decisionsPaused({ DECISIONS_PAUSED: "false" })).toBe(false);
+    expect(decisionsPaused({ DECISIONS_PAUSED: " FALSE " })).toBe(false);
+  });
+
+  it("stays paused when it is true, unset, empty or misspelled", () => {
+    for (const value of ["true", undefined, "", "no", "0"]) expect(decisionsPaused({ DECISIONS_PAUSED: value }), String(value)).toBe(true);
   });
 });

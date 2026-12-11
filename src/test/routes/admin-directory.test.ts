@@ -87,7 +87,10 @@ describe("GET /api/get-adminInfo/[adminId]", () => {
 
   it("returns the caller's own record without the password", async () => {
     const select = vi.fn().mockResolvedValue({ _id: TEST_ADMIN_ID, email: "reviewer@test.dev" });
-    adminModel.findById.mockReturnValueOnce({ select });
+    // The first findById call is requireAdmin's existence check for the caller; the second is the record fetch.
+    adminModel.findById
+      .mockImplementationOnce((id: string) => ({ select: () => ({ lean: async () => defaultSuperAdminLookup(id) }) }))
+      .mockReturnValueOnce({ select });
 
     const res = await adminInfo.GET(
       buildRequest(`/api/get-adminInfo/${TEST_ADMIN_ID}`, { cookie: await adminCookie() }),
@@ -100,12 +103,11 @@ describe("GET /api/get-adminInfo/[adminId]", () => {
 
   it("allows a DB-confirmed super admin to view another admin's record", async () => {
     const select = vi.fn().mockResolvedValue({ _id: OTHER_ADMIN_ID, email: "other@test.dev" });
-    // The first findById call is the fetchIsSuperAdmin re-check for the caller (TEST_ADMIN_ID
-    // resolves as super via defaultSuperAdminLookup); queue that answer explicitly, then queue
-    // this override for the second call, the actual record fetch.
-    adminModel.findById
-      .mockImplementationOnce((id: string) => ({ select: () => ({ lean: async () => defaultSuperAdminLookup(id) }) }))
-      .mockReturnValueOnce({ select });
+    // The first two findById calls check the caller against the database (requireAdmin, then the
+    // route's own super-admin check; TEST_ADMIN_ID resolves as super via defaultSuperAdminLookup),
+    // the third is the actual record fetch.
+    const callerLookup = (id: string) => ({ select: () => ({ lean: async () => defaultSuperAdminLookup(id) }) });
+    adminModel.findById.mockImplementationOnce(callerLookup).mockImplementationOnce(callerLookup).mockReturnValueOnce({ select });
 
     const res = await adminInfo.GET(
       buildRequest(`/api/get-adminInfo/${OTHER_ADMIN_ID}`, { cookie: await adminCookie() }),

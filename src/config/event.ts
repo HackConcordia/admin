@@ -47,11 +47,11 @@ export class EventConfigError extends Error {
   }
 }
 
-// Last year's ECA documents, used until new ones are set in TRAVEL_GUIDELINES_URL(_FR).
-export const DEFAULT_TRAVEL_GUIDELINES_URL =
-  "https://drive.google.com/file/d/1-7HbWwvpoTLa2Mpw406qMu4K0Dit9GOt/view?usp=drive_link";
-export const DEFAULT_TRAVEL_GUIDELINES_URL_FR =
-  "https://drive.google.com/file/d/1Bqh9FSkdL2RlPJEXvq7vAmCLb-T9pM1W/view?usp=drive_link";
+// ConUHacks XI travel reimbursement guidelines (public doc). English only: French emails link it too,
+// until TRAVEL_GUIDELINES_URL_FR names a French version.
+const TRAVEL_GUIDELINES_DOC_URL = "https://docs.google.com/document/d/1cAczK5bCa7Q1LSonYWA_B2ljrzNTt4pTB8WU75wshSk/edit";
+export const DEFAULT_TRAVEL_GUIDELINES_URL = TRAVEL_GUIDELINES_DOC_URL;
+export const DEFAULT_TRAVEL_GUIDELINES_URL_FR = TRAVEL_GUIDELINES_DOC_URL;
 
 export const DEFAULT_CONTACT_EMAIL = "team.hackconcordia@ecaconcordia.ca";
 

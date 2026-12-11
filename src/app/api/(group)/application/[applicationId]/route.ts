@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import { getCheckInEventConfig, getEmailEventConfig } from "@/config/event";
 import { buildApplicationUpdate } from "@/lib/conuhacks/application-update";
 import { redactSensitiveApplicantFields } from "@/lib/conuhacks/redact-applicant-fields";
+import { removeTeamMember } from "@/lib/teams/remove-team-member";
 import { fetchIsSuperAdmin, requireAdmin } from "@/lib/require-admin";
 import { DECISION_STATUSES, isCheckedInStatus, isSameStatus } from "@/lib/status";
 import Application from "@/repository/models/application";
@@ -174,7 +175,11 @@ export const PUT = async (req: NextRequest, { params }: RouteContext) => {
   }
 };
 
-/** DELETE: super admins only. */
+/**
+ * DELETE: super admins only. An applicant in a team leaves it first, exactly like remove-member
+ * (their team is deleted if they were its last member, or handed to a teammate if they owned it),
+ * so no team is left listing someone who no longer exists.
+ */
 export const DELETE = async (req: NextRequest, { params }: RouteContext) => {
   const auth = await requireAdmin(req, { superAdmin: true });
   if (!auth.ok) return auth.response;
@@ -184,8 +189,15 @@ export const DELETE = async (req: NextRequest, { params }: RouteContext) => {
     if (!mongoose.Types.ObjectId.isValid(applicationId)) return sendErrorResponse("Invalid application id", null, 400);
 
     await connectMongoDB();
-    const deleted = await Application.findByIdAndDelete(applicationId);
-    if (!deleted) return sendErrorResponse("Application not found", null, 404);
+    const application = await Application.findById(applicationId).select("teamId").lean<{ teamId?: string | null }>();
+    if (!application) return sendErrorResponse("Application not found", null, 404);
+    if (application.teamId) await removeTeamMember(String(application.teamId), applicationId);
+
+    // Conditional on having no team, so a join landing between the removal and the delete can't leave a ghost member.
+    const deleted = await Application.findOneAndDelete({ _id: applicationId, teamId: { $in: ["", null] } });
+    if (!deleted) {
+      return sendErrorResponse("This applicant joined a team while being deleted. Reload and try again.", null, 409);
+    }
 
     return sendSuccessResponse("Application deleted successfully", null, 200);
   } catch (error) {

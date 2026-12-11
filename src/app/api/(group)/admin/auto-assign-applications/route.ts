@@ -1,266 +1,150 @@
+import { isValidObjectId } from "mongoose";
 import type { NextRequest } from "next/server";
 
 import connectMongoDB from "@/repository/mongoose";
 import { sendErrorResponse, sendSuccessResponse } from "@/repository/response";
 import Admin from "@/repository/models/admin";
 import Application from "@/repository/models/application";
-import { groupForAutoAssign, type UnassignedApplication } from "@/lib/auto-assign-groups";
+import Team from "@/repository/models/team";
+import {
+  NOT_PROCESSED,
+  holdersOf,
+  planAutoAssign,
+  teamReviewers,
+  travelTeamIds,
+  type AssignableApplication,
+  type AutoAssignPlan,
+} from "@/lib/auto-assign-groups";
+import { isTravelReviewer, TRAVEL_REVIEWER_EMAIL } from "@/lib/conuhacks/travel-decision";
 import { requireAdmin } from "@/lib/require-admin";
 
 /**
- * GET: Fetches statistics about unassigned applications and available reviewers
- * POST: Auto-assigns unassigned "Submitted" applications to reviewers (non-SuperAdmin admins)
- * while keeping team members together under one reviewer.
+ * GET: previews an auto-assign. POST: runs it. Super admins only.
  *
- * Algorithm:
- * 1. Fetch all unassigned applications with status "Submitted" and processedBy "Not processed"
- * 2. Group applications by teamId (empty teamId = individual group), then hold back every group
- *    with a travel reimbursement request: those (and their teams) are assigned manually to a
- *    super admin
- * 3. Get all non-SuperAdmin reviewers
- * 4. Track current assignments per reviewer
- * 5. Sort groups by size (largest first) for better distribution
- * 6. Assign each group to the reviewer with fewest current assignments
- * 7. Persist all changes to database
+ * Every team ends up with one reviewer:
+ * 1. An undecided ("Submitted") member of a team that already has a reviewer (the admin whose list
+ *    holds the owner, else most of the team) goes to that reviewer, including a hacker who joined
+ *    after the team was assigned and one another admin's list holds now.
+ * 2. Every other unassigned "Submitted" application is grouped by team (no team = its own group) and
+ *    the groups, largest first, go to the regular (non-super) reviewer with the fewest this run.
+ * Travel reimbursement askers come first: each, with their whole team, goes to the president
+ * (TRAVEL_REVIEWER_EMAIL), moved off any other reviewer's list.
  */
 
-/**
- * GET handler: Returns statistics for auto-assign preview
- */
+type AdminRow = { email: string; isSuperAdmin?: boolean; assignedApplications?: string[] };
+
+async function loadPlan(): Promise<{ plan: AutoAssignPlan; admins: AdminRow[]; unassignedCount: number }> {
+  const submitted = await Application.find({ status: "Submitted" })
+    .select("_id teamId processedBy travelReimbursement")
+    .lean<AssignableApplication[]>()
+    .exec();
+  const teamIds = [...new Set(submitted.map((app) => app.teamId).filter((id): id is string => Boolean(id)))];
+
+  const [members, teams, admins] = await Promise.all([
+    Application.find({ teamId: { $in: teamIds } })
+      .select("_id teamId travelReimbursement")
+      .lean<AssignableApplication[]>()
+      .exec(),
+    Team.find({ _id: { $in: teamIds.filter((id) => isValidObjectId(id)) } })
+      .select("_id teamOwner")
+      .lean<{ _id: { toString(): string }; teamOwner?: string }[]>()
+      .exec(),
+    Admin.find({}).select("email isSuperAdmin assignedApplications").lean<AdminRow[]>().exec(),
+  ]);
+
+  const owners = new Map(teams.map((team) => [team._id.toString(), team.teamOwner ?? ""]));
+  const holders = holdersOf(admins);
+  const reviewerByTeam = new Map([
+    ...teamReviewers(members, owners, holders),
+    ...[...travelTeamIds(members)].map((teamId) => [teamId, TRAVEL_REVIEWER_EMAIL] as const),
+  ]);
+  const unassignedCount = submitted.filter((app) => (app.processedBy || NOT_PROCESSED) === NOT_PROCESSED).length;
+  return { plan: planAutoAssign(submitted, reviewerByTeam, holders, TRAVEL_REVIEWER_EMAIL), admins, unassignedCount };
+}
+
+const countIds = (groups: Map<string, string[]>) => [...groups.values()].reduce((sum, ids) => sum + ids.length, 0);
+
 export const GET = async (req: NextRequest) => {
   try {
     const auth = await requireAdmin(req, { superAdmin: true });
     if (!auth.ok) return auth.response;
 
     await connectMongoDB();
-
-    const unassignedApplications = await Application.find({
-      status: "Submitted",
-      processedBy: "Not processed",
-    })
-      .select("_id teamId travelReimbursement")
-      .lean<UnassignedApplication[]>()
-      .exec();
-    const unassignedCount = unassignedApplications.length;
-    const { heldApplications, heldGroups } = groupForAutoAssign(unassignedApplications);
-
-    // Count available reviewers (non-SuperAdmin admins)
-    const reviewerCount = await Admin.countDocuments({ isSuperAdmin: false });
+    const { plan, admins, unassignedCount } = await loadPlan();
 
     return sendSuccessResponse(
       "Auto-assign statistics retrieved",
       {
         unassignedCount,
-        reviewerCount,
-        heldForManualAssignment: heldApplications,
-        heldGroups,
+        reviewerCount: admins.filter((admin) => !admin.isSuperAdmin).length,
+        toBalance: countIds(plan.groups),
+        toTeamReviewer: countIds(plan.toTeamReviewer),
+        movedToTeamReviewer: plan.moved.length,
+        toTravelReviewer: plan.toTeamReviewer.get(TRAVEL_REVIEWER_EMAIL)?.length ?? 0,
       },
       200
     );
   } catch (error) {
     console.error("Error fetching auto-assign statistics:", error);
-    return sendErrorResponse(
-      "Failed to fetch auto-assign statistics",
-      error,
-      500
-    );
+    return sendErrorResponse("Failed to fetch auto-assign statistics", error, 500);
   }
 };
 
-/**
- * POST handler: Performs the auto-assignment
- */
 export const POST = async (req: NextRequest) => {
   try {
     const auth = await requireAdmin(req, { superAdmin: true });
     if (!auth.ok) return auth.response;
 
     await connectMongoDB();
+    const { plan, admins } = await loadPlan();
 
-    // Step 1: Fetch unassigned applications with "Submitted" status
-    const unassignedApplications = await Application.find({
-      status: "Submitted",
-      processedBy: "Not processed",
-    })
-      .select("_id teamId travelReimbursement")
-      .lean<UnassignedApplication[]>()
-      .exec();
+    // Start from the team members this run already routes, so balancing accounts for them.
+    const assignments = new Map<string, string[]>(plan.toTeamReviewer);
+    const reviewers = admins.filter((admin) => !admin.isSuperAdmin).map((admin) => admin.email);
 
-    if (!unassignedApplications || unassignedApplications.length === 0) {
-      return sendSuccessResponse(
-        "No unassigned applications found",
-        {
-          totalAssigned: 0,
-          reviewerStats: [],
-          teamsAssigned: 0,
-          heldForManualAssignment: 0,
-          heldGroups: 0,
-        },
-        200
-      );
+    if (plan.toTeamReviewer.has(TRAVEL_REVIEWER_EMAIL) && !admins.some((admin) => isTravelReviewer(admin.email))) {
+      return sendErrorResponse(`Travel reimbursement applicants go to ${TRAVEL_REVIEWER_EMAIL}, which has no admin account.`, null, 400);
+    }
+    if (plan.groups.size > 0 && reviewers.length === 0) {
+      return sendErrorResponse("No reviewers available. Cannot auto-assign applications.", null, 400);
     }
 
-    console.log(
-      `Found ${unassignedApplications.length} unassigned applications`
-    );
-
-    // Step 2: Group applications by teamId
-    const {
-      assignable: teamGroups,
-      heldApplications: heldForManualAssignment,
-      heldGroups,
-    } = groupForAutoAssign(unassignedApplications);
-
-    console.log(`Grouped into ${teamGroups.size} groups (teams + individuals), held ${heldGroups} for manual assignment`);
-
-    const totalAssigned = unassignedApplications.length - heldForManualAssignment;
-
-    // Step 3: Get all non-SuperAdmin reviewers
-    const reviewers = await Admin.find({ isSuperAdmin: false })
-      .select("email assignedApplications")
-      .lean()
-      .exec();
-
-    if (!reviewers || reviewers.length === 0) {
-      return sendErrorResponse(
-        "No reviewers available. Cannot auto-assign applications.",
-        null,
-        400
-      );
-    }
-
-    console.log(`Found ${reviewers.length} reviewers`);
-
-    // Step 4: Track current assignments per reviewer
-    const reviewerAssignments = new Map<
-      string,
-      {
-        email: string;
-        count: number;
-        applications: string[];
-      }
-    >();
-
-    for (const reviewer of reviewers) {
-      const existingCount = reviewer.assignedApplications?.length || 0;
-      reviewerAssignments.set(reviewer.email, {
-        email: reviewer.email,
-      // count: existingCount,
-        count: 0,
-        applications: [...(reviewer.assignedApplications || [])],
-      });
-    }
-
-    // Step 5: Sort groups by size (largest first) for better distribution
-    const sortedGroups = Array.from(teamGroups.entries()).sort(
-      (a, b) => b[1].length - a[1].length
-    );
-
-    // Track statistics
     let teamsAssigned = 0;
-    const assignmentsByReviewer = new Map<string, string[]>();
-
-    // Step 6: Assign each group to the reviewer with fewest current assignments
-    for (const [teamId, applicationIds] of sortedGroups) {
-      // Find reviewer with minimum assignments
-      let minReviewer: {
-        email: string;
-        count: number;
-        applications: string[];
-      } | null = null;
-      let minCount = Infinity;
-
-      for (const reviewer of reviewerAssignments.values()) {
-        if (reviewer.count < minCount) {
-          minCount = reviewer.count;
-          minReviewer = reviewer;
-        }
-      }
-
-      if (!minReviewer) {
-        console.error("No reviewer found - this should not happen");
-        continue;
-      }
-
-      // Assign this group to the selected reviewer
-      minReviewer.applications.push(...applicationIds);
-      minReviewer.count += applicationIds.length;
-
-      // Track for response statistics
-      if (!assignmentsByReviewer.has(minReviewer.email)) {
-        assignmentsByReviewer.set(minReviewer.email, []);
-      }
-      assignmentsByReviewer.get(minReviewer.email)!.push(...applicationIds);
-
-      // Count teams (not individuals)
-      if (!teamId.startsWith("individual_")) {
-        teamsAssigned++;
-      }
-
-      console.log(
-        `Assigned ${applicationIds.length} applications (${teamId}) to ${minReviewer.email} (new total: ${minReviewer.count})`
+    const sortedGroups = [...plan.groups.entries()].sort((a, b) => b[1].length - a[1].length);
+    for (const [key, ids] of sortedGroups) {
+      const reviewer = reviewers.reduce((best, email) =>
+        (assignments.get(email)?.length ?? 0) < (assignments.get(best)?.length ?? 0) ? email : best
       );
+      assignments.set(reviewer, [...(assignments.get(reviewer) ?? []), ...ids]);
+      if (!key.startsWith("individual_")) teamsAssigned += 1;
     }
 
-    // Step 7: Persist all changes to database
-    const now = new Date();
-    const updatePromises: Promise<any>[] = [];
-
-    // Update applications
-    for (const [reviewerEmail, applicationIds] of assignmentsByReviewer) {
-      const updatePromise = Application.updateMany(
-        { _id: { $in: applicationIds } },
-        {
-          $set: {
-            processedBy: reviewerEmail,
-          },
-        }
-      );
-      updatePromises.push(updatePromise);
+    // Take moved applications off whoever holds them before giving them to the team's reviewer.
+    if (plan.moved.length > 0) {
+      await Admin.updateMany({}, { $pull: { assignedApplications: { $in: plan.moved } } });
     }
-
-    // Update admins
-    for (const reviewer of reviewerAssignments.values()) {
-      const updatePromise = Admin.updateOne(
-        { email: reviewer.email },
-        {
-          $set: {
-            assignedApplications: reviewer.applications,
-          },
-        }
-      );
-      updatePromises.push(updatePromise);
-    }
-
-    // Execute all updates
-    await Promise.all(updatePromises);
-
-    console.log(
-      `Successfully assigned ${totalAssigned} applications`
+    await Promise.all(
+      [...assignments.entries()].flatMap(([email, ids]) => [
+        Application.updateMany({ _id: { $in: ids } }, { $set: { processedBy: email } }),
+        Admin.updateOne({ email }, { $addToSet: { assignedApplications: { $each: ids } } }),
+      ])
     );
 
-    // Prepare response statistics
-    const reviewerStats = Array.from(assignmentsByReviewer.entries()).map(
-      ([email, apps]) => ({
-        reviewer: email,
-        newAssignments: apps.length,
-        totalAssignments: reviewerAssignments.get(email)!.count,
-      })
-    );
-
-    const heldNote =
-      heldForManualAssignment > 0
-        ? ` ${heldForManualAssignment} application${heldForManualAssignment === 1 ? "" : "s"} (travel reimbursement requests and their teammates) left for manual assignment to a super admin.`
+    const reviewerStats = [...assignments.entries()].map(([reviewer, ids]) => ({ reviewer, newAssignments: ids.length }));
+    const totalAssigned = reviewerStats.reduce((sum, stat) => sum + stat.newAssignments, 0);
+    const teamNote =
+      countIds(plan.toTeamReviewer) > 0
+        ? ` ${countIds(plan.toTeamReviewer)} went to the reviewer who already has their team (${plan.moved.length} moved from another reviewer).`
         : "";
 
     return sendSuccessResponse(
-      `Applications successfully auto-assigned.${heldNote}`,
+      totalAssigned > 0 ? `Applications successfully auto-assigned.${teamNote}` : "No unassigned applications found",
       {
         totalAssigned,
         reviewerStats,
         teamsAssigned,
-        heldForManualAssignment,
-        heldGroups,
+        toTeamReviewer: countIds(plan.toTeamReviewer),
+        movedToTeamReviewer: plan.moved.length,
       },
       200
     );

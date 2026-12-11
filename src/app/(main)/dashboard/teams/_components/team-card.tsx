@@ -82,6 +82,8 @@ export function TeamCard({ _id, teamName, teamCode, members, teamOwner, isSuperA
   const [isSearching, setIsSearching] = React.useState(false);
   const [showSuggestions, setShowSuggestions] = React.useState(false);
   const [selectedUser, setSelectedUser] = React.useState<UserSuggestion | null>(null);
+  /** Name of the team the person being added is in now, while the admin confirms moving them. */
+  const [moveFromTeam, setMoveFromTeam] = React.useState<string | null>(null);
   const searchTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
@@ -129,7 +131,7 @@ export function TeamCard({ _id, teamName, teamCode, members, teamOwner, isSuperA
 
       // Check if the team was deleted (last member removed)
       if (data.data?.action === "team_deleted") {
-        toast.success("Team deleted as the last member was removed");
+        toast.success(data.message || "Member removed, and the team deleted");
         onTeamDeleted?.();
       } else {
         toast.success(
@@ -208,26 +210,38 @@ export function TeamCard({ _id, teamName, teamCode, members, teamOwner, isSuperA
       return;
     }
 
+    // Someone in another team is moved only once the admin confirms it.
     if (selectedUser?.isInTeam) {
-      toast.error(`This user is already in team "${selectedUser.teamName}"`);
+      setMoveFromTeam(selectedUser.teamName ?? "another team");
       return;
     }
 
+    await addMember(false);
+  };
+
+  const addMember = async (moveFromCurrentTeam: boolean) => {
+    setMoveFromTeam(null);
     setIsAdding(true);
     try {
       const res = await fetch("/api/teams/add-member", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ teamId: _id, userEmail: email.trim() }),
+        body: JSON.stringify({ teamId: _id, userEmail: email.trim(), moveFromCurrentTeam }),
       });
 
       const data = await res.json();
+
+      // Typed an email instead of picking a suggestion: the server is the one that knows they're in a team.
+      if (res.status === 409 && data.error?.requiresConfirmation) {
+        setMoveFromTeam(data.error.currentTeamName ?? "another team");
+        return;
+      }
 
       if (!res.ok) {
         throw new Error(data.message || "Failed to add member");
       }
 
-      toast.success("Member added successfully");
+      toast.success(moveFromCurrentTeam ? "Member moved to this team" : "Member added successfully");
       setEmail("");
       setSelectedUser(null);
       setSuggestions([]);
@@ -499,7 +513,7 @@ export function TeamCard({ _id, teamName, teamCode, members, teamOwner, isSuperA
                       <>
                         <AlertCircle className="h-4 w-4 text-orange-500" />
                         <span className="text-orange-700 dark:text-orange-400">
-                          Already in team &quot;{selectedUser.teamName}&quot;
+                          In team &quot;{selectedUser.teamName}&quot;: adding them moves them here
                         </span>
                       </>
                     ) : (
@@ -522,7 +536,7 @@ export function TeamCard({ _id, teamName, teamCode, members, teamOwner, isSuperA
               <Button type="button" variant="outline" onClick={() => handleDialogClose(false)} disabled={isAdding}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={isAdding || !email.trim() || selectedUser?.isInTeam}>
+              <Button type="submit" disabled={isAdding || !email.trim()}>
                 {isAdding ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -573,6 +587,27 @@ export function TeamCard({ _id, teamName, teamCode, members, teamOwner, isSuperA
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Move Member Confirmation Dialog */}
+      <AlertDialog open={moveFromTeam !== null} onOpenChange={(open) => !open && setMoveFromTeam(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Move to this team?</AlertDialogTitle>
+            <AlertDialogDescription>
+              <span className="font-semibold">{email.trim()}</span> is in team{" "}
+              <span className="font-semibold">{moveFromTeam}</span>. They will be removed from it and added to{" "}
+              <span className="font-semibold">{teamName}</span>. If they own {moveFromTeam}, the first teammate admitted to
+              it becomes its owner; with no such teammate, or no other member, {moveFromTeam} is deleted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isAdding}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => addMember(true)} disabled={isAdding}>
+              Move member
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Remove Member Confirmation Dialog */}
       <AlertDialog
         open={isRemoveMemberDialogOpen}
@@ -596,7 +631,8 @@ export function TeamCard({ _id, teamName, teamCode, members, teamOwner, isSuperA
                   from <span className="font-semibold">{teamName}</span>?
                   {memberToRemove.userId === teamOwner && members.length > 1 && (
                     <span className="mt-2 block text-amber-600 dark:text-amber-400">
-                      This member is the team owner. A new owner will be randomly assigned.
+                      This member is the team owner. The first teammate admitted to the team (with an application still
+                      eligible) becomes the owner; if there is none, the team is deleted.
                     </span>
                   )}
                   {memberToRemove.userId === teamOwner && members.length === 1 && (
