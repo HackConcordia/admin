@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "migrate:hash-admin-passwords": "tsx scripts/hash-admin-passwords.ts",
     "seed:super-admin": "tsx scripts/seed-super-admin.ts",
+    "build:cycle-snapshot": "tsx scripts/build-cycle-snapshot.ts",
     "prepare": "husky",
     "generate:presets": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' src/scripts/generate-theme-presets.ts"
   },
