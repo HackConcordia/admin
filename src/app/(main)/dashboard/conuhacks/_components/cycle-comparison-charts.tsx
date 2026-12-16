@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { COMPARISON_SERIES, type ComparisonPoint, type CycleComparison } from "@/lib/conuhacks/cycle-comparison";
 
@@ -71,7 +71,7 @@ function ComparisonCard({
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">{title}</CardTitle>
-        <CardDescription>{summarize(points, previousName, currentName)}</CardDescription>
+        <TodaySummary points={points} previousName={previousName} currentName={currentName} />
       </CardHeader>
       <CardContent>
         <ChartContainer config={config} className="aspect-auto h-[260px] w-full">
@@ -79,7 +79,17 @@ function ComparisonCard({
             <CartesianGrid vertical={false} />
             <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
             <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v: number) => v.toLocaleString()} />
-            <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
+            <ChartTooltip
+              content={({ active, payload }) =>
+                active && payload?.[0] ? (
+                  <ComparisonTooltip
+                    point={payload[0].payload as ComparisonPoint}
+                    previousName={previousName}
+                    currentName={currentName}
+                  />
+                ) : null
+              }
+            />
             <ChartLegend content={<ChartLegendContent />} />
             <Line dataKey="previous" type="stepAfter" stroke="var(--color-previous)" strokeWidth={2} dot={false} />
             <Line dataKey="current" type="stepAfter" stroke="var(--color-current)" strokeWidth={2} dot={false} />
@@ -90,12 +100,93 @@ function ComparisonCard({
   );
 }
 
-/** "1,601 so far vs 2,015 for ConUHacks X by Dec 15 (−20.5%)": today against the same day last year. */
-function summarize(points: ComparisonPoint[], previousName: string, currentName: string): string {
+function ComparisonTooltip({
+  point,
+  previousName,
+  currentName,
+}: {
+  point: ComparisonPoint;
+  previousName: string;
+  currentName: string;
+}) {
+  const rows = [
+    { name: currentName, value: point.current, color: "var(--color-current)" },
+    { name: previousName, value: point.previous, color: "var(--color-previous)" },
+  ].filter((row) => row.value !== null);
+  const difference =
+    point.current !== null && point.previous !== null ? point.current - point.previous : null;
+
+  return (
+    <div className="bg-background min-w-[14rem] rounded-lg border px-4 py-3 text-sm shadow-xl">
+      <p className="mb-2 font-semibold">{point.date}</p>
+      <div className="space-y-1.5">
+        {rows.map((row) => (
+          <div key={row.name} className="flex items-center justify-between gap-6">
+            <span className="text-muted-foreground flex items-center gap-2">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: row.color }} />
+              {row.name}
+            </span>
+            <span className="font-mono font-semibold tabular-nums">{row.value!.toLocaleString()}</span>
+          </div>
+        ))}
+      </div>
+      {difference !== null && (
+        <div className="mt-2 flex items-center justify-between gap-6 border-t pt-2">
+          <span className="text-muted-foreground">Difference</span>
+          <span
+            className={`font-mono font-semibold tabular-nums ${difference < 0 ? "text-red-500" : "text-green-600"}`}
+          >
+            {difference > 0 ? "+" : difference < 0 ? "−" : "±"}
+            {Math.abs(difference).toLocaleString()}
+            {point.previous ? ` (${formatPercent(difference, point.previous)})` : ""}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatPercent(difference: number, base: number): string {
+  const change = (difference / base) * 100;
+  return `${change > 0 ? "+" : change < 0 ? "−" : "±"}${Math.abs(change).toFixed(1)}%`;
+}
+
+/** Today's total in large type, then the same day last year and the change. */
+function TodaySummary({
+  points,
+  previousName,
+  currentName,
+}: {
+  points: ComparisonPoint[];
+  previousName: string;
+  currentName: string;
+}) {
   const today = [...points].reverse().find((p): p is ComparisonPoint & { current: number } => p.current !== null);
-  if (!today) return `${currentName} has not opened yet`;
-  if (today.previous === null || today.previous === 0) return `${today.current.toLocaleString()} for ${currentName} so far`;
-  const change = ((today.current - today.previous) / today.previous) * 100;
-  const sign = change > 0 ? "+" : change < 0 ? "−" : "±";
-  return `${today.current.toLocaleString()} so far vs ${today.previous.toLocaleString()} for ${previousName} by ${today.date} (${sign}${Math.abs(change).toFixed(1)}%)`;
+  if (!today) return <CardDescription>{currentName} has not opened yet</CardDescription>;
+
+  const difference = today.previous === null ? null : today.current - today.previous;
+  return (
+    <div className="space-y-1 pt-1">
+      <div className="flex items-baseline gap-2">
+        <span className="text-3xl font-bold tabular-nums">{today.current.toLocaleString()}</span>
+        <span className="text-muted-foreground text-sm">so far</span>
+      </div>
+      {difference !== null && today.previous !== null && (
+        <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span>
+            {previousName} had {today.previous.toLocaleString()} by {today.date}
+          </span>
+          {today.previous > 0 && (
+            <span
+              className={`rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
+                difference < 0 ? "bg-red-500/10 text-red-600" : "bg-green-500/10 text-green-600"
+              }`}
+            >
+              {formatPercent(difference, today.previous)}
+            </span>
+          )}
+        </CardDescription>
+      )}
+    </div>
+  );
 }
