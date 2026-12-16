@@ -20,7 +20,7 @@ const DATE_KEY = new Intl.DateTimeFormat("en-CA", {
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-function toDateKey(value: unknown): string | null {
+export function toDateKey(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   const date = value instanceof Date ? value : new Date(value as string | number);
   return Number.isNaN(date.getTime()) ? null : DATE_KEY.format(date);

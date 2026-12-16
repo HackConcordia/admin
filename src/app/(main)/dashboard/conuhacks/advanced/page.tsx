@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { IAdvancedStats } from "@/interfaces/IAdvancedStats";
 import Link from "next/link";
+import { CycleComparisonCharts } from "../_components/cycle-comparison-charts";
 import {
   ArrowLeft,
   Users,
@@ -138,6 +139,9 @@ export default function AdvancedAnalyticsPage() {
           color="#8b5cf6"
         />
       </div>
+
+      {/* Year-over-year applications */}
+      <CycleComparisonCharts />
 
       {/* Admin Assignment Metrics */}
       {stats.adminAssignmentMetrics?.length > 0 && (
