@@ -1,7 +1,7 @@
 import * as React from "react";
 
 import { ColumnDef } from "@tanstack/react-table";
-import { Eye, Trash2, UserPlus, Star } from "lucide-react";
+import { Eye, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import Link from "next/link";
+import { ApplicationStar } from "./application-star";
 import { ApplicationStatusBadge } from "./application-status-badge";
 
 export type ApplicationTableRow = {
@@ -38,6 +39,10 @@ export type ApplicationTableRow = {
   travelReimbursementCurrency?: string;
   isTravelReimbursementApproved?: boolean;
   isStarred?: boolean;
+  travelReimbursement?: boolean;
+  canDecideTravel?: boolean;
+  quebecResident?: boolean;
+  travelDraft?: number;
   createdAt?: string;
 };
 
@@ -177,45 +182,7 @@ function RowActions({ row, isSuperAdmin, onRefresh }: any) {
   return (
     <>
       <div className="flex gap-2">
-      <Button
-          variant="ghost"
-          size="icon"
-          onClick={async () => {
-            try {
-              const newStatus = !row.original.isStarred;
-              // Optimistic update
-              const original = row.original.isStarred;
-              row.original.isStarred = newStatus;
-              if (onRefresh) onRefresh(); // Trigger re-render
-
-              const res = await fetch(
-                `/api/application/${row.original._id}/star`,
-                {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ isStarred: newStatus }),
-                }
-              );
-
-              if (!res.ok) {
-                row.original.isStarred = original;
-                if (onRefresh) onRefresh();
-                toast.error("Failed to update star status");
-              }
-            } catch (e) {
-              toast.error("Failed to update star status");
-            }
-          }}
-        >
-          <Star
-            className={`h-4 w-4 ${
-              row.original.isStarred
-                ? "fill-yellow-400 text-yellow-400"
-                : "text-muted-foreground"
-            }`}
-          />
-        </Button>
-
+        <ApplicationStar application={row.original} />
         <Button size="icon" variant="outline" asChild>
           <Link href={`/dashboard/applications/${id}`}>
             <Eye className="h-4 w-4" />

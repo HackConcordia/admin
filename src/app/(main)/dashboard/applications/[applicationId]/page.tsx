@@ -64,7 +64,7 @@ export default async function Page({ params }: { params: Promise<{ applicationId
   if (!applicationId || !mongoose.Types.ObjectId.isValid(applicationId)) return notFound();
 
   await connectMongoDB();
-  const doc = await Application.findById(applicationId).lean<Record<string, unknown>>();
+  const doc = await Application.findById(applicationId).select("+travelDraft").lean<Record<string, unknown>>();
   if (!doc) return notFound();
 
   const rawDetails = toApplicationDetails(doc);
@@ -73,6 +73,8 @@ export default async function Page({ params }: { params: Promise<{ applicationId
   // even though the view also hides them: server-side redaction is what actually keeps them out
   // of the page's initial HTML/RSC payload, not just out of the rendered UI.
   const application = redactSensitiveApplicantFields(rawDetails, isSuperAdmin);
+
+  if (canDecideTravel && typeof doc.travelDraft === "number") application.travelDraft = doc.travelDraft;
 
   return (
     <ApplicationView

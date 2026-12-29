@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { DataTable } from "@/components/data-table/data-table";
 import { useDataTableInstance } from "@/hooks/use-data-table-instance";
 
+import { StarredAdmissions } from "./starred-admissions";
 import { Actions } from "./actions";
 import { AutoAssignDialog } from "./auto-assign-dialog";
 import { BulkAssignDialog } from "./bulk-assign-dialog";
@@ -434,11 +435,12 @@ export function ApplicationTable({
   return (
     <>
       <div className="flex flex-col gap-3">
-        <div>
-          <h2>Applications</h2>
-          <p className="text-xs text-muted-foreground">
-            Manage and review submitted applications
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2>Applications</h2>
+            <p className="text-xs text-muted-foreground">Manage and review submitted applications</p>
+          </div>
+          <StarredAdmissions />
         </div>
         <Actions
           table={table}
