@@ -15,13 +15,16 @@ interface TravelReimbursementDialogProps {
   onOpenChange: (open: boolean) => void;
   onSubmit: (decision: TravelDecision) => void;
   candidateName: string;
+  draft?: boolean;
+  initialAmount?: number;
   /** Quebec residents are flagged, not blocked: the president decides. */
   quebecResident?: boolean;
 }
 
 /** The president's admit step for a travel reimbursement applicant: one of the guideline amounts, or none. */
-export function TravelReimbursementDialog({ open, onOpenChange, onSubmit, candidateName, quebecResident = false }: TravelReimbursementDialogProps) {
-  const [choice, setChoice] = React.useState("");
+export function TravelReimbursementDialog({ open, onOpenChange, onSubmit, candidateName, draft = false, initialAmount, quebecResident = false }: TravelReimbursementDialogProps) {
+  const [selected, setChoice] = React.useState("");
+  const choice = selected || (initialAmount === 0 ? NONE : initialAmount?.toString() ?? "");
 
   const close = (next: boolean) => {
     if (!next) setChoice("");
@@ -38,9 +41,10 @@ export function TravelReimbursementDialog({ open, onOpenChange, onSubmit, candid
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
-          <DialogTitle>Admit with travel reimbursement</DialogTitle>
+          <DialogTitle>{draft ? "Travel reimbursement draft" : "Admit with travel reimbursement"}</DialogTitle>
           <DialogDescription>
             {candidateName} asked for travel reimbursement. Choose the amount per person ({TRAVEL_CURRENCY}) from the guideline.
+            {draft && " Saving stars this application without admitting the applicant or sending an email."}
           </DialogDescription>
           {quebecResident && (
             <p
@@ -74,7 +78,7 @@ export function TravelReimbursementDialog({ open, onOpenChange, onSubmit, candid
             Cancel
           </Button>
           <Button onClick={submit} disabled={!choice}>
-            Admit
+            {draft ? "Save draft and star" : "Admit"}
           </Button>
         </DialogFooter>
       </DialogContent>

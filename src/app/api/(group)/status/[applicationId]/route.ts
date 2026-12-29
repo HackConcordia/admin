@@ -1,8 +1,9 @@
 import type { NextRequest } from "next/server";
 
 import { getEmailEventConfig, type EmailEventConfig } from "@/config/event";
-import { isTravelReviewer, parseTravelDecision, TRAVEL_REVIEWER_EMAIL, type TravelDecision } from "@/lib/conuhacks/travel-decision";
+import { isTravelReviewer, parseTravelDecision, TRAVEL_REVIEWER_EMAIL } from "@/lib/conuhacks/travel-decision";
 import { requireAdmin } from "@/lib/require-admin";
+import { travelUpdate } from "@/lib/conuhacks/decision-update";
 import { decisionsPaused } from "@/lib/status";
 import Application from "@/repository/models/application";
 import connectMongoDB from "@/repository/mongoose";
@@ -27,21 +28,6 @@ type Applicant = {
   status?: unknown;
   travelReimbursement?: unknown;
 };
-
-/** The admin-only travel fields a decision writes. Never read or accepted by the registration app. */
-function travelUpdate(action: Action, decision: TravelDecision | null): { set: Record<string, unknown>; unset?: Record<string, ""> } {
-  // Waitlisting or refusing withdraws any stored approval (L1).
-  if (action !== "admit") {
-    return { set: {}, unset: { isTravelReimbursementApproved: "", travelReimbursementAmount: "", travelReimbursementCurrency: "" } };
-  }
-  if (!decision) return { set: {} };
-  if (!decision.approved) {
-    return { set: { isTravelReimbursementApproved: false }, unset: { travelReimbursementAmount: "", travelReimbursementCurrency: "" } };
-  }
-  return {
-    set: { isTravelReimbursementApproved: true, travelReimbursementAmount: decision.amount, travelReimbursementCurrency: decision.currency },
-  };
-}
 
 export const PATCH = async (req: NextRequest, { params }: { params: Promise<{ applicationId: string }> }) => {
   const auth = await requireAdmin(req);
@@ -97,7 +83,7 @@ export const PATCH = async (req: NextRequest, { params }: { params: Promise<{ ap
     const { set, unset } = travelUpdate(action as Action, travel.decision);
     const update = {
       $set: { ...set, processedBy: auth.admin.email, processedAt: new Date(), status: ACTIONS[action as Action] },
-      ...(unset ? { $unset: unset } : {}),
+      $unset: { ...unset, travelDraft: "", admissionEmailState: "" },
     };
     // Conditional on a decidable status AND the status just read: of two concurrent decisions only
     // the first write matches and sends an email; the other gets a 409.

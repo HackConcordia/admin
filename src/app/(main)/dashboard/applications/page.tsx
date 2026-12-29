@@ -1,3 +1,5 @@
+import { isTravelReviewer } from "@/lib/conuhacks/travel-decision";
+import { isQuebecResident } from "@/lib/conuhacks/quebec";
 import { cookies } from "next/headers";
 
 import { COOKIE_NAME, verifyAuthToken } from "@/lib/auth-token";
@@ -42,6 +44,7 @@ export const dynamic = "force-dynamic";
 
 type AuthPayload = {
   adminId?: string;
+  canDecideTravel: boolean;
   isSuperAdmin?: boolean;
 };
 
@@ -73,17 +76,20 @@ async function getAuthFromCookies(): Promise<AuthPayload | null> {
   const payload = await verifyAuthToken(token);
   if (!payload) return null;
 
+  const role = await fetchIsSuperAdmin(payload.adminId);
+  if (role === null) return null;
   return {
-    adminId: (payload as any).adminId,
+    adminId: payload.adminId,
+    canDecideTravel: isTravelReviewer(payload.email),
     // The database decides, never the JWT claim (same rule as the API guards).
-    isSuperAdmin: (await fetchIsSuperAdmin(String((payload as any).adminId))) === true,
+    isSuperAdmin: role,
   };
 }
 
 /**
  * Map raw Mongo docs to ApplicationTableRow[]
  */
-function mapApplications(docs: any[], includeTravelDecision: boolean): ApplicationTableRow[] {
+function mapApplications(docs: any[], includeTravelDecision: boolean, canDecideTravel: boolean): ApplicationTableRow[] {
   return (docs ?? []).map((a) => ({
     _id: String(a._id),
     firstName: a.firstName,
@@ -101,6 +107,10 @@ function mapApplications(docs: any[], includeTravelDecision: boolean): Applicati
           isTravelReimbursementApproved: a.isTravelReimbursementApproved,
         }
       : {}),
+    canDecideTravel,
+    travelDraft: canDecideTravel ? a.travelDraft : undefined,
+    travelReimbursement: a.travelReimbursement === true,
+    quebecResident: isQuebecResident(a.country, a.city),
     isStarred: a.isStarred || false,
     createdAt: a.createdAt ? formatDateDDMMMYYYY(a.createdAt) : undefined,
   }));
@@ -116,7 +126,8 @@ async function getPaginatedApplications(
   assignedStatus: string,
   assignedTo: string,
   page: number,
-  limit: number
+  limit: number,
+  canDecideTravel: boolean
 ): Promise<{
   applications: ApplicationTableRow[];
   pagination: PaginationInfo;
@@ -129,7 +140,7 @@ async function getPaginatedApplications(
 
   const apps = await Application.find(
     query,
-    "email firstName lastName status school schoolOther processedBy processedAt travelReimbursementAmount travelReimbursementCurrency isTravelReimbursementApproved isStarred createdAt"
+    "email firstName lastName status school schoolOther processedBy processedAt travelReimbursementAmount travelReimbursementCurrency isTravelReimbursementApproved isStarred createdAt travelReimbursement country city" + (canDecideTravel ? " travelDraft" : "")
   )
     .sort({ createdAt: 1 })
     .skip(skip)
@@ -138,7 +149,7 @@ async function getPaginatedApplications(
     .exec();
 
   return {
-    applications: mapApplications(apps, true),
+    applications: mapApplications(apps, true, canDecideTravel),
     pagination: { page, limit, total, totalPages },
   };
 }
@@ -153,7 +164,8 @@ async function getPaginatedAssignedApplications(
   travelReimbursement: string,
   assignedStatus: string,
   page: number,
-  limit: number
+  limit: number,
+  canDecideTravel: boolean
 ): Promise<{
   applications: ApplicationTableRow[];
   pagination: PaginationInfo;
@@ -192,7 +204,7 @@ async function getPaginatedAssignedApplications(
 
   const apps = await Application.find(
     query,
-    "email firstName lastName status school schoolOther processedBy processedAt travelReimbursementAmount travelReimbursementCurrency isTravelReimbursementApproved isStarred createdAt"
+    "email firstName lastName status school schoolOther processedBy processedAt travelReimbursementAmount travelReimbursementCurrency isTravelReimbursementApproved isStarred createdAt travelReimbursement country city" + (canDecideTravel ? " travelDraft" : "")
   )
     .sort({ createdAt: 1 })
     .skip(skip)
@@ -201,7 +213,7 @@ async function getPaginatedAssignedApplications(
     .exec();
 
   return {
-    applications: mapApplications(apps, false),
+    applications: mapApplications(apps, false, canDecideTravel),
     pagination: { page, limit, total, totalPages },
   };
 }
@@ -258,7 +270,8 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
         assignedStatus,
         assignedTo,
         page,
-        limit
+        limit,
+        auth.canDecideTravel
       );
 
       // Fetch all admins for the filter list
@@ -292,7 +305,8 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
       travelReimbursement,
       assignedStatus,
       page,
-      limit
+      limit,
+      auth.canDecideTravel
     );
     return {
       applications: result.applications,

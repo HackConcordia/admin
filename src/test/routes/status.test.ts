@@ -53,7 +53,8 @@ beforeEach(() => {
   applicationModel.findOneAndUpdate.mockResolvedValue({ _id: APP_ID });
 });
 
-const TRAVEL_DECISION_UNSET = { isTravelReimbursementApproved: "", travelReimbursementAmount: "", travelReimbursementCurrency: "" };
+const CLEANUP = { travelDraft: "", admissionEmailState: "" };
+const TRAVEL_DECISION_UNSET = { ...CLEANUP, isTravelReimbursementApproved: "", travelReimbursementAmount: "", travelReimbursementCurrency: "" };
 
 describe("PATCH /api/status/[applicationId]", () => {
   it("refuses before writing anything while an email setting is missing", async () => {
@@ -126,6 +127,7 @@ describe("PATCH /api/status/[applicationId]", () => {
         travelReimbursementAmount: 100,
         travelReimbursementCurrency: "CAD",
       }),
+      $unset: CLEANUP,
     });
     expect(emails.sendDecisionEmail).toHaveBeenCalledWith("Admitted", expect.anything(), expect.anything(), { approved: true, amount: 100, currency: "CAD" });
   });
@@ -137,7 +139,7 @@ describe("PATCH /api/status/[applicationId]", () => {
     expect(emails.sendDecisionEmail).toHaveBeenCalledWith("Admitted", expect.anything(), expect.anything(), { approved: false });
     expect(applicationModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
       $set: expect.objectContaining({ isTravelReimbursementApproved: false }),
-      $unset: { travelReimbursementAmount: "", travelReimbursementCurrency: "" },
+      $unset: { ...CLEANUP, travelReimbursementAmount: "", travelReimbursementCurrency: "" },
     });
   });
 
@@ -177,7 +179,7 @@ describe("PATCH /api/status/[applicationId]", () => {
     expect(res.status).toBe(200);
     const update = applicationModel.findOneAndUpdate.mock.calls[0][1];
     expect(update.$set).not.toHaveProperty("isTravelReimbursementApproved");
-    expect(update).not.toHaveProperty("$unset");
+    expect(update.$unset).toEqual(CLEANUP);
     expect(emails.sendDecisionEmail).toHaveBeenCalledWith("Admitted", expect.anything(), expect.anything(), undefined);
   });
 

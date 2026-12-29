@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { TRAVEL_REVIEWER_EMAIL } from "@/lib/conuhacks/travel-decision";
 import { createFindByIdMock } from "@/test/admin-lookup";
 
-const applicationModel = vi.hoisted(() => ({ findById: vi.fn(), findByIdAndUpdate: vi.fn() }));
+const applicationModel = vi.hoisted(() => ({ findById: vi.fn(), findOneAndUpdate: vi.fn() }));
 
 vi.mock("@/repository/mongoose", () => ({ default: vi.fn() }));
 vi.mock("@/repository/models/admin", () => ({ default: { findById: createFindByIdMock() } }));
@@ -13,9 +14,9 @@ import { adminCookie, buildRequest, routeContext } from "@/test/http";
 
 const APP_ID = "64c000000000000000000001";
 
-async function patch(id: string, body: unknown) {
+async function patch(id: string, body: unknown, email?: string) {
   return star.PATCH(
-    buildRequest(`/api/application/${id}/star`, { method: "PATCH", cookie: await adminCookie(), body }),
+    buildRequest(`/api/application/${id}/star`, { method: "PATCH", cookie: await adminCookie({ email }), body }),
     routeContext({ applicationId: id }),
   );
 }
@@ -52,5 +53,34 @@ describe("PATCH /api/application/[id]/star", () => {
     const logged = JSON.stringify(log.mock.calls);
     expect(logged).not.toContain("applicant@test.dev");
     expect(logged).toContain("11000");
+  });
+});
+
+describe("travel drafts", () => {
+  const application = { travelReimbursement: true, status: "Submitted" };
+  it.each([0, 50, 100, 150])("saves %i while paused without a final decision", async (travelDraft) => {
+    vi.stubEnv("DECISIONS_PAUSED", "true");
+    applicationModel.findById.mockResolvedValue(application);
+    applicationModel.findOneAndUpdate.mockResolvedValue({ toObject: () => application });
+    const response = await patch(APP_ID, { isStarred: true, travelDraft }, TRAVEL_REVIEWER_EMAIL);
+    expect(response.status).toBe(200);
+    expect(applicationModel.findOneAndUpdate.mock.calls[0][1]).toEqual({ $set: { isStarred: true, travelDraft } });
+    vi.unstubAllEnvs();
+  });
+
+  it("requires the president and a valid choice, including for previously starred applicants", async () => {
+    applicationModel.findById.mockResolvedValue(application);
+    expect((await patch(APP_ID, { isStarred: true, travelDraft: 50 })).status).toBe(403);
+    for (const travelDraft of [undefined, null, "50", 75, -1]) {
+      expect((await patch(APP_ID, { isStarred: true, travelDraft }, TRAVEL_REVIEWER_EMAIL)).status).toBe(400);
+    }
+    expect(applicationModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("clears the draft when the star is removed", async () => {
+    applicationModel.findById.mockResolvedValue(application);
+    applicationModel.findOneAndUpdate.mockResolvedValue({ toObject: () => application });
+    await patch(APP_ID, { isStarred: false }, TRAVEL_REVIEWER_EMAIL);
+    expect(applicationModel.findOneAndUpdate.mock.calls[0][1].$unset).toEqual({ travelDraft: "" });
   });
 });

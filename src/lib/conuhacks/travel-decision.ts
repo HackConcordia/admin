@@ -35,3 +35,9 @@ export function parseTravelDecision(value: unknown): TravelDecisionResult {
   }
   return { ok: true, decision: { approved: true, amount, currency: TRAVEL_CURRENCY } };
 }
+
+export function draftDecision(amount: unknown): TravelDecision | null {
+  if (amount === 0) return { approved: false };
+  const parsed = parseTravelDecision({ approved: true, amount });
+  return parsed.ok ? parsed.decision : null;
+}
