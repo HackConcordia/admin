@@ -11,18 +11,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 type Item = {
   id: string;
   name: string;
-  action: "admit" | "retry" | "missing" | "restricted" | "pending";
+  action: "admit" | "retry" | "missing" | "pending";
   amount?: number | null;
 };
-type Preview = { items: Item[]; president: boolean; paused: boolean };
+type Preview = { items: Item[]; paused: boolean };
 
 const endpoint = "/api/status/starred";
 function description(item: Item) {
   switch (item.action) {
     case "missing":
       return "Skipped - Set draft";
-    case "restricted":
-      return "Skipped - President only";
     case "pending":
       return "Check email delivery";
     case "retry":
@@ -42,7 +40,7 @@ export function StarredAdmissions() {
   const items = preview?.items ?? [];
   const ready = items.filter((item) => item.action === "admit");
   const failed = items.filter((item) => item.action === "retry");
-  const skipped = items.filter((item) => item.action === "missing" || item.action === "restricted");
+  const skipped = items.filter((item) => item.action === "missing");
   const travel = ready.filter((item) => item.amount != null);
   const funded = travel.filter((item) => item.amount);
   const total = funded.reduce((sum, item) => sum + (item.amount ?? 0), 0);
@@ -82,7 +80,7 @@ export function StarredAdmissions() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ id, action, amount }),
             });
-            if (response.status === 409 || response.status === 403) {
+            if (response.status === 409) {
               changed++;
             } else {
               const body = await response.json();
@@ -126,8 +124,8 @@ export function StarredAdmissions() {
           <DialogHeader>
             <DialogTitle>Review starred admissions</DialogTitle>
             <DialogDescription>
-              All starred submissions assigned to you across all pages, regardless of filters. Confirming sends acceptance
-              emails immediately. Keep this window open until processing finishes.
+              This includes all starred submissions across all reviewers, even unassigned applications. Filters do not apply.
+              Confirming sends acceptance emails immediately. Keep this window open until processing finishes.
             </DialogDescription>
           </DialogHeader>
           {message && (
@@ -150,17 +148,13 @@ export function StarredAdmissions() {
                 <p className="font-semibold">
                   {ready.length} ready to admit - {skipped.length} skipped
                 </p>
-                {preview.president && (
-                  <>
-                    <p>
-                      {ready.length - travel.length} standard - {funded.length} with reimbursement -{" "}
-                      {travel.length - funded.length} travel requests declined
-                    </p>
-                    <p>
-                      Total reimbursement <strong>${total.toLocaleString()} CAD</strong>
-                    </p>
-                  </>
-                )}
+                <p>
+                  {ready.length - travel.length} standard - {funded.length} with reimbursement -{" "}
+                  {travel.length - funded.length} travel requests declined
+                </p>
+                <p>
+                  Total reimbursement <strong>${total.toLocaleString()} CAD</strong>
+                </p>
               </div>
               {items.some((item) => item.action === "pending") && (
                 <p className="text-sm">

@@ -29,6 +29,7 @@ type PaginationInfo = {
 type TableCardsProps = {
   initialData: ApplicationTableRow[];
   isSuperAdmin: boolean;
+  isPresident: boolean;
   pagination: PaginationInfo;
   initialSearch: string;
   initialStatus: string;
@@ -54,6 +55,7 @@ type AutoAssignStats = {
 export function ApplicationTable({
   initialData,
   isSuperAdmin,
+  isPresident,
   pagination,
   initialSearch,
   initialStatus,
@@ -440,7 +442,7 @@ export function ApplicationTable({
             <h2>Applications</h2>
             <p className="text-xs text-muted-foreground">Manage and review submitted applications</p>
           </div>
-          <StarredAdmissions />
+          {isPresident && <StarredAdmissions />}
         </div>
         <Actions
           table={table}
