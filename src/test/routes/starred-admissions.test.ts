@@ -20,7 +20,7 @@ import { GET, POST } from "@/app/api/(group)/status/starred/route";
 const id = "64c000000000000000000001";
 const path = "/api/status/starred";
 const reviewer = { email: TEST_ADMIN_EMAIL, assignedApplications: [id] };
-const president = { ...reviewer, email: TRAVEL_REVIEWER_EMAIL };
+const president = { email: TRAVEL_REVIEWER_EMAIL, assignedApplications: [] };
 const request = async (amount: number | null = null, action = "admit") =>
   POST(buildRequest(path, { method: "POST", cookie: await adminCookie(), body: { id, action, amount } }));
 
@@ -30,14 +30,26 @@ beforeEach(() => {
   vi.stubEnv("REGISTRATION_URL", "https://register.conuhacks.io/dashboard");
   vi.stubEnv("SENDGRID_API_KEY", "mock");
   vi.stubEnv("SENDGRID_FROM_EMAIL", "test@example.com");
-  db.admin.mockResolvedValue(reviewer);
+  db.admin.mockResolvedValue(president);
   db.send.mockResolvedValue(true);
   db.findOneAndUpdate.mockResolvedValue({ email: "applicant@example.com" });
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe("starred admissions", () => {
-  it("previews assigned submissions, preserving zero and hiding drafts from other admins", async () => {
+  it.each([true, false])("blocks other reviewers even with assignments (super admin: %s)", async (isSuperAdmin) => {
+    db.admin.mockResolvedValue({ ...reviewer, isSuperAdmin });
+    const cookie = await adminCookie({ email: TRAVEL_REVIEWER_EMAIL });
+    expect((await GET(buildRequest(path, { cookie }))).status).toBe(403);
+    expect((await request()).status).toBe(403);
+    expect((await request(100)).status).toBe(403);
+    expect((await request(null, "retry")).status).toBe(403);
+    expect(db.find).not.toHaveBeenCalled();
+    expect(db.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(db.send).not.toHaveBeenCalled();
+  });
+
+  it("previews all starred submissions and distinguishes zero from missing travel drafts", async () => {
     db.find.mockReturnValue({
       select: () => ({
         lean: async () => [
@@ -53,10 +65,6 @@ describe("starred admissions", () => {
       }),
     });
     const preview = async () => (await (await GET(buildRequest(path, { cookie: await adminCookie() }))).json()).data.items;
-    const regular = await preview();
-    expect(regular[3]).toMatchObject({ action: "restricted" });
-    expect(regular[3]).not.toHaveProperty("amount");
-    db.admin.mockResolvedValue(president);
     expect(await preview()).toMatchObject([
       { action: "admit", amount: null },
       { action: "missing" },
@@ -64,44 +72,40 @@ describe("starred admissions", () => {
       { action: "admit", amount: 100 },
       { action: "retry" },
     ]);
-    expect(db.find.mock.calls[0][0]).toMatchObject({ processedBy: reviewer.email, _id: { $in: [id] } });
+    expect(db.find.mock.calls[0][0]).toEqual({
+      $or: [{ status: "Submitted", isStarred: true }, { status: "Admitted", admissionEmailState: { $in: ["failed", "sending"] } }],
+    });
     expect(db.send).not.toHaveBeenCalled();
   });
 
-  it("blocks paused decisions, missing mail configuration, unassigned cases and unauthorized travel", async () => {
+  it("blocks paused decisions, missing mail configuration and invalid drafts", async () => {
     expect((await POST(buildRequest(path, { method: "POST" }))).status).toBe(401);
     vi.stubEnv("DECISIONS_PAUSED", "true");
     expect((await request()).status).toBe(423);
     vi.stubEnv("DECISIONS_PAUSED", "false");
-    expect((await request(100)).status).toBe(403);
-    db.admin.mockResolvedValue({ ...reviewer, assignedApplications: [] });
-    expect((await request()).status).toBe(403);
-    db.admin.mockResolvedValue(president);
     expect((await request(75)).status).toBe(400);
     vi.stubEnv("SENDGRID_API_KEY", "");
     expect((await request()).status).toBe(503);
     expect(db.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  it("requires an unchanged assignment, star, status and travel choice before sending once", async () => {
+  it("admits across reviewer assignments while checking star, status and travel choice", async () => {
     expect((await request()).status).toBe(200);
     expect(db.findOneAndUpdate.mock.calls[0][0]).toEqual({
       _id: id,
-      processedBy: reviewer.email,
       status: "Submitted",
       isStarred: true,
       travelReimbursement: { $ne: true },
     });
+    expect(db.findOneAndUpdate.mock.calls[0][1].$set).not.toHaveProperty("processedBy");
     db.findOneAndUpdate.mockResolvedValue(null);
     expect((await request()).status).toBe(409);
-    db.admin.mockResolvedValue(president);
     expect((await request(50)).status).toBe(409);
     expect(db.findOneAndUpdate.mock.calls[2][0]).toMatchObject({ travelDraft: 50, travelReimbursement: true });
     expect(db.send).toHaveBeenCalledTimes(1);
   });
 
   it.each([0, 100])("finalizes a %i draft and sends the saved decision", async (amount) => {
-    db.admin.mockResolvedValue(president);
     db.findOneAndUpdate.mockResolvedValue({
       travelReimbursement: true,
       isTravelReimbursementApproved: !!amount,
@@ -116,7 +120,6 @@ describe("starred admissions", () => {
   });
 
   it("retries failed email without admitting again or changing the approved amount", async () => {
-    db.admin.mockResolvedValue(president);
     db.findOneAndUpdate.mockResolvedValue({
       travelReimbursement: true,
       isTravelReimbursementApproved: true,
@@ -127,7 +130,7 @@ describe("starred admissions", () => {
     expect(db.updateOne.mock.calls[0][1]).toEqual({ $set: { admissionEmailState: "failed" } });
     await request(50, "retry");
     const [filter, update] = db.findOneAndUpdate.mock.calls[1];
-    expect(filter).toMatchObject({ status: "Admitted", admissionEmailState: "failed" });
+    expect(filter).toEqual({ _id: id, status: "Admitted", admissionEmailState: "failed" });
     expect(update).toEqual({ $set: { admissionEmailState: "sending" } });
     expect(db.send.mock.calls[1][3].amount).toBe(150);
     expect(db.updateOne.mock.calls[1][1]).toEqual({ $unset: { admissionEmailState: "" } });

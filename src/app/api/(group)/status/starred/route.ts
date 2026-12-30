@@ -11,7 +11,6 @@ import { assertEmailSettings } from "@/utils/sendEmail";
 
 export const dynamic = "force-dynamic";
 
-type Reviewer = { email: string; assignedApplications: string[] };
 type Candidate = {
   _id: string;
   firstName: string;
@@ -22,19 +21,16 @@ type Candidate = {
   admissionEmailState?: string;
 };
 
-async function reviewer(id: string) {
-  return Admin.findById(id).select("email assignedApplications").lean<Reviewer>();
+async function isPresident(id: string) {
+  const admin = await Admin.findById(id).select("email").lean<{ email: string }>();
+  return isTravelReviewer(admin?.email);
 }
 
 export async function GET(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
-  const admin = await reviewer(auth.admin.adminId);
-  if (!admin) return sendErrorResponse("Reviewer not found", null, 403);
-  const president = isTravelReviewer(admin.email);
+  if (!(await isPresident(auth.admin.adminId))) return sendErrorResponse("Only the president can manage starred admissions", null, 403);
   const applications = await Application.find({
-    _id: { $in: admin.assignedApplications ?? [] },
-    processedBy: admin.email,
     $or: [
       { status: "Submitted", isStarred: true },
       { status: "Admitted", admissionEmailState: { $in: ["failed", "sending"] } },
@@ -45,33 +41,29 @@ export async function GET(request: Request) {
 
   const items = applications.map((app) => {
     const item = { id: String(app._id), name: [app.firstName, app.lastName].join(" ").trim() };
-    if (app.travelReimbursement && !president) return { ...item, action: "restricted" };
     if (app.status === "Admitted") {
       return { ...item, action: app.admissionEmailState === "failed" ? "retry" : "pending" };
     }
     if (app.travelReimbursement && !draftDecision(app.travelDraft)) return { ...item, action: "missing" };
     return { ...item, action: "admit", amount: app.travelReimbursement ? app.travelDraft : null };
   });
-  return sendSuccessResponse("Starred admissions", { items, president, paused: decisionsPaused() });
+  return sendSuccessResponse("Starred admissions", { items, paused: decisionsPaused() });
 }
 
 // One conditional write per applicant keeps retries independent and prevents a stale preview
-// from admitting someone who was unstarred, reassigned or given a different travel draft.
+// from admitting someone who was unstarred or given a different travel draft.
 export async function POST(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
+  if (!(await isPresident(auth.admin.adminId))) return sendErrorResponse("Only the president can manage starred admissions", null, 403);
   if (decisionsPaused()) return sendErrorResponse("Decisions are paused", null, 423);
   const body = await request.json().catch(() => null);
   const { id, action, amount } = body ?? {};
   if (typeof id !== "string" || !/^[a-f\d]{24}$/i.test(id) || (action !== "admit" && action !== "retry")) {
     return sendErrorResponse("Invalid request", null, 400);
   }
-  const admin = await reviewer(auth.admin.adminId);
-  if (!admin?.assignedApplications?.includes(id)) return sendErrorResponse("Not assigned to you", null, 403);
-  const president = isTravelReviewer(admin.email);
   const retry = action === "retry";
   const travel = !retry && amount !== null;
-  if (travel && !president) return sendErrorResponse("Only the president can decide travel", null, 403);
   const decision = travel ? draftDecision(amount) : null;
   if (travel && !decision) return sendErrorResponse("Invalid draft", null, 400);
 
@@ -84,14 +76,14 @@ export async function POST(request: Request) {
     return sendErrorResponse("Configure email delivery before admitting applicants.", null, 503);
   }
 
-  const scope = { _id: id, processedBy: admin.email };
+  // Preserve the original reviewer in processedBy when the president admits across assignments.
   const nonTravel = { travelReimbursement: { $ne: true } };
   const { set, unset } = travelUpdate("admit", decision);
   const application = await Application.findOneAndUpdate(
     retry
-      ? { ...scope, status: "Admitted", admissionEmailState: "failed", ...(president ? {} : nonTravel) }
+      ? { _id: id, status: "Admitted", admissionEmailState: "failed" }
       : {
-          ...scope,
+          _id: id,
           status: "Submitted",
           isStarred: true,
           ...(travel ? { travelReimbursement: true, travelDraft: amount } : nonTravel),
@@ -119,7 +111,7 @@ export async function POST(request: Request) {
     console.error("Failed to send an admission email");
   }
   await Application.updateOne(
-    { ...scope, status: "Admitted", admissionEmailState: "sending" },
+    { _id: id, status: "Admitted", admissionEmailState: "sending" },
     sent ? { $unset: { admissionEmailState: "" } } : { $set: { admissionEmailState: "failed" } },
   );
   return sendSuccessResponse("Admission recorded", { sent });

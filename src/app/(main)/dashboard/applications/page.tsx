@@ -8,7 +8,6 @@ import Application from "@/repository/models/application";
 import connectMongoDB from "@/repository/mongoose";
 import { buildApplicationsQuery } from "@/lib/conuhacks/application-query";
 import { formatSchool } from "@/lib/conuhacks/display";
-import { fetchIsSuperAdmin } from "@/lib/require-admin";
 
 import { ApplicationTable } from "./_components/application-table";
 import { type ApplicationTableRow } from "./_components/columns";
@@ -44,7 +43,7 @@ export const dynamic = "force-dynamic";
 
 type AuthPayload = {
   adminId?: string;
-  canDecideTravel: boolean;
+  isPresident: boolean;
   isSuperAdmin?: boolean;
 };
 
@@ -76,13 +75,14 @@ async function getAuthFromCookies(): Promise<AuthPayload | null> {
   const payload = await verifyAuthToken(token);
   if (!payload) return null;
 
-  const role = await fetchIsSuperAdmin(payload.adminId);
-  if (role === null) return null;
+  await connectMongoDB();
+  const admin = await Admin.findById(payload.adminId).select("email isSuperAdmin").lean<{ email: string; isSuperAdmin: boolean }>();
+  if (!admin) return null;
   return {
     adminId: payload.adminId,
-    canDecideTravel: isTravelReviewer(payload.email),
+    isPresident: isTravelReviewer(admin.email),
     // The database decides, never the JWT claim (same rule as the API guards).
-    isSuperAdmin: role,
+    isSuperAdmin: admin.isSuperAdmin === true,
   };
 }
 
@@ -224,6 +224,7 @@ async function getPaginatedAssignedApplications(
 async function getApplicationsSSR(searchParams: SearchParams): Promise<{
   applications: ApplicationTableRow[];
   isSuperAdmin: boolean;
+  isPresident: boolean;
   pagination: PaginationInfo;
   search: string;
   status: string;
@@ -251,6 +252,7 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
       return {
         applications: [],
         isSuperAdmin: false,
+        isPresident: false,
         pagination: { page, limit, total: 0, totalPages: 0 },
         search,
         status,
@@ -271,7 +273,7 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
         assignedTo,
         page,
         limit,
-        auth.canDecideTravel
+        auth.isPresident
       );
 
       // Fetch all admins for the filter list
@@ -283,6 +285,7 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
       return {
         applications: result.applications,
         isSuperAdmin: true,
+        isPresident: auth.isPresident,
         pagination: result.pagination,
         search,
         status,
@@ -306,11 +309,12 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
       assignedStatus,
       page,
       limit,
-      auth.canDecideTravel
+      auth.isPresident
     );
     return {
       applications: result.applications,
       isSuperAdmin: false,
+      isPresident: auth.isPresident,
       pagination: result.pagination,
       search,
       status,
@@ -323,6 +327,7 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
     return {
       applications: [],
       isSuperAdmin: false,
+      isPresident: false,
       pagination: { page, limit, total: 0, totalPages: 0 },
       search,
       status,
@@ -342,6 +347,7 @@ export default async function Page({ searchParams }: PageProps) {
   const {
     applications,
     isSuperAdmin,
+    isPresident,
     pagination,
     search,
     status,
@@ -355,6 +361,7 @@ export default async function Page({ searchParams }: PageProps) {
     <ApplicationTable
       initialData={applications}
       isSuperAdmin={isSuperAdmin}
+      isPresident={isPresident}
       pagination={pagination}
       initialSearch={search}
       initialStatus={status}
