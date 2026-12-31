@@ -49,6 +49,8 @@ export function buildApplicationsQuery(input: ApplicationsQueryInput): Record<st
     clauses.push({
       $or: [
         { email: { $regex: pattern, $options: "i" } },
+        { school: { $regex: pattern, $options: "i" } },
+        { schoolOther: { $regex: pattern, $options: "i" } },
         { $expr: { $regexMatch: { input: { $concat: ["$firstName", " ", "$lastName"] }, regex: pattern, options: "i" } } },
       ],
     });
