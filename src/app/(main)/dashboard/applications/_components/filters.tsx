@@ -50,6 +50,7 @@ const TRAVEL_REIMBURSEMENT_OPTIONS = [
   { value: "unanswered", label: "Didn't answer the travel question" },
   { value: "approved", label: "Travel reimbursement approved" },
   { value: "starred", label: "Starred candidates" },
+  { value: "starred-travel", label: "Starred TR requests" },
 ];
 
 export default function ApplicationsFilters({

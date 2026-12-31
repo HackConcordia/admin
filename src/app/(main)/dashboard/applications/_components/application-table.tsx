@@ -13,6 +13,7 @@ import { StarredAdmissions } from "./starred-admissions";
 import { Actions } from "./actions";
 import { AutoAssignDialog } from "./auto-assign-dialog";
 import { BulkAssignDialog } from "./bulk-assign-dialog";
+import { BulkTravelDrafts } from "./bulk-travel-drafts";
 import { ApplicationTableRow, getApplicationsColumns } from "./columns";
 import { ExportDialog, type ExportKind } from "./export-dialog";
 import { ServerPagination } from "./server-pagination";
@@ -442,7 +443,12 @@ export function ApplicationTable({
             <h2>Applications</h2>
             <p className="text-xs text-muted-foreground">Manage and review submitted applications</p>
           </div>
-          {isPresident && <StarredAdmissions />}
+          {isPresident && (
+            <div className="flex flex-wrap gap-2">
+              <BulkTravelDrafts selected={selectedRows.map((row) => row.original)} onSaved={() => table.resetRowSelection()} />
+              <StarredAdmissions />
+            </div>
+          )}
         </div>
         <Actions
           table={table}

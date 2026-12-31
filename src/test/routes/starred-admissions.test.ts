@@ -8,6 +8,7 @@ const db = vi.hoisted(() => ({
   find: vi.fn(),
   findOneAndUpdate: vi.fn(),
   updateOne: vi.fn(),
+  updateMany: vi.fn(),
   send: vi.fn(),
 }));
 vi.mock("@/repository/mongoose", () => ({ default: vi.fn() }));
@@ -15,7 +16,7 @@ vi.mock("@/repository/models/admin", () => ({ default: { findById: () => ({ sele
 vi.mock("@/repository/models/application", () => ({ default: db }));
 vi.mock("@/utils/applicantEmails", () => ({ sendDecisionEmail: db.send }));
 
-import { GET, POST } from "@/app/api/(group)/status/starred/route";
+import { GET, PATCH, POST } from "@/app/api/(group)/status/starred/route";
 
 const id = "64c000000000000000000001";
 const path = "/api/status/starred";
@@ -35,6 +36,41 @@ beforeEach(() => {
   db.findOneAndUpdate.mockResolvedValue({ email: "applicant@example.com" });
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe("bulk travel drafts", () => {
+  const ids = [id, "64c000000000000000000002"];
+  const save = async (body: unknown) =>
+    PATCH(buildRequest(path, { method: "PATCH", cookie: await adminCookie({ email: TRAVEL_REVIEWER_EMAIL }), body }));
+
+  it("checks the current president in the database even with a president cookie", async () => {
+    expect((await PATCH(buildRequest(path, { method: "PATCH" }))).status).toBe(401);
+    db.admin.mockResolvedValue({ ...reviewer, isSuperAdmin: true });
+    expect((await save({ ids, amount: 50 })).status).toBe(403);
+    expect(db.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 50, 100, 150])("stars only selected submitted travel requests at %i even while paused", async (amount) => {
+    vi.stubEnv("DECISIONS_PAUSED", "true");
+    db.updateMany.mockResolvedValue({ matchedCount: 1, modifiedCount: 0 });
+    const response = await save({ ids, amount });
+    expect((await response.json()).data).toEqual({ saved: 1 });
+    expect(db.updateMany).toHaveBeenCalledWith(
+      { _id: { $in: ids }, status: "Submitted", travelReimbursement: true },
+      { $set: { isStarred: true, travelDraft: amount } },
+    );
+    expect(db.send).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid selections and amounts before writing", async () => {
+    for (const selection of [null, [], [id, { $ne: null }], ["invalid"], Array(51).fill(id)]) {
+      expect((await save({ ids: selection, amount: 50 })).status).toBe(400);
+    }
+    for (const amount of [undefined, null, "50", -1, 75]) {
+      expect((await save({ ids, amount })).status).toBe(400);
+    }
+    expect(db.updateMany).not.toHaveBeenCalled();
+  });
+});
 
 describe("starred admissions", () => {
   it.each([true, false])("blocks other reviewers even with assignments (super admin: %s)", async (isSuperAdmin) => {
