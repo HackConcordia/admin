@@ -218,7 +218,7 @@ export default function ApplicationsFilters({
         <div className="flex w-full gap-3">
           <div className="flex-1">
             <Input
-              placeholder="Search by email and full name…"
+              placeholder="Search by email, name, or school…"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
             />
