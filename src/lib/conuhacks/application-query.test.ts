@@ -23,6 +23,17 @@ describe("travelFilterClause", () => {
 });
 
 describe("buildApplicationsQuery", () => {
+  it("filters starred travel requests regardless of approval, within the existing status and assignment filters", () => {
+    const travelReimbursement = "starred-travel";
+    const requests = { isStarred: true, travelReimbursement: true };
+    expect(buildApplicationsQuery({ travelReimbursement, isSuperAdmin: true })).toEqual(requests);
+    expect(buildApplicationsQuery({ travelReimbursement, status: "Submitted", assignedIds: ["1"] })).toEqual({
+      $and: [{ status: "Submitted" }, requests, { _id: { $in: ["1"] } }],
+    });
+    expect(travelFilterClause("starred")).toEqual({ isStarred: true });
+    expect(travelFilterClause("true")).toEqual({ travelReimbursement: true });
+  });
+
   it("searches email, full name, selected schools and custom schools with the same literal text", () => {
     const match = { $regex: "St\\. Mary", $options: "i" };
     expect(buildApplicationsQuery({ search: " St. Mary " }).$or).toEqual(

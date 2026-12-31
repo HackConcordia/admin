@@ -2,7 +2,7 @@
 import { QUEBEC_CITIES } from "@/lib/conuhacks/quebec";
 import { withLegacyCheckedIn } from "@/lib/status";
 
-export const TRAVEL_FILTER_VALUES = ["true", "outside-quebec", "quebec", "false", "unanswered", "approved", "starred"] as const;
+export const TRAVEL_FILTER_VALUES = ["true", "outside-quebec", "quebec", "false", "unanswered", "approved", "starred", "starred-travel"] as const;
 
 export function travelFilterClause(filter: string): Record<string, unknown> | null {
   const quebecCities = [...QUEBEC_CITIES];
@@ -22,6 +22,8 @@ export function travelFilterClause(filter: string): Record<string, unknown> | nu
       return { isTravelReimbursementApproved: true };
     case "starred":
       return { isStarred: true };
+    case "starred-travel":
+      return { isStarred: true, travelReimbursement: true };
     default:
       return null;
   }
