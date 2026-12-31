@@ -50,6 +50,24 @@ export async function GET(request: Request) {
   return sendSuccessResponse("Starred admissions", { items, paused: decisionsPaused() });
 }
 
+export async function PATCH(request: Request) {
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return auth.response;
+  if (!(await isPresident(auth.admin.adminId))) return sendErrorResponse("Only the president can save travel drafts", null, 403);
+
+  const { ids, amount } = (await request.json().catch(() => null)) ?? {};
+  if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some((id) => typeof id !== "string" || !/^[a-f\d]{24}$/i.test(id))) {
+    return sendErrorResponse("Select up to 50 applications", null, 400);
+  }
+  if (!draftDecision(amount)) return sendErrorResponse("Invalid travel draft", null, 400);
+
+  const result = await Application.updateMany(
+    { _id: { $in: ids }, status: "Submitted", travelReimbursement: true },
+    { $set: { isStarred: true, travelDraft: amount } },
+  );
+  return sendSuccessResponse("Travel drafts saved", { saved: result.matchedCount });
+}
+
 // One conditional write per applicant keeps retries independent and prevents a stale preview
 // from admitting someone who was unstarred or given a different travel draft.
 export async function POST(request: Request) {
