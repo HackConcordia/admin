@@ -2,7 +2,7 @@
 // GENERATED from registration-website-conuhacks-10/my-app/emails — edit there and run npm run emails:sync
 // Copy: docs/superpowers/specs/2026-10-07-conuhacks-email-copy.md, "admitted" (the organizers' copy,
 // with the spec section 4 fix "Please confirm"). Attendance is confirmed on the
-// dashboard, so there is one button. The event date comes from kit/brand.ts. The travel section
+// dashboard, so both buttons open it. The event date comes from kit/brand.ts. The travel section
 // follows the organizers' decision (spec 3.1) and is left out when data.travel is unset.
 import { EVENT } from "../kit/brand";
 import { Button } from "../kit/Button";
@@ -72,8 +72,11 @@ export const copy: TemplateCopy<AdmittedData> = {
         <Paragraph>
           {`Félicitations ! Vous avez été admis(e) à ConUHacks XI le ${EVENT.date.fr}. Veuillez confirmer votre présence sur votre tableau de bord :`}
         </Paragraph>
-        <ButtonRow>
-          <Button href={data.dashboardUrl}>Confirmer ma présence</Button>
+        <ButtonRow sameLine>
+          <Button href={data.dashboardUrl}>Confirmer</Button>
+          <Button href={data.dashboardUrl} variant="secondary">
+            Décliner
+          </Button>
         </ButtonRow>
         <TravelSection lang="fr" travel={data.travel} />
         <Paragraph>Au plaisir de vous y voir&nbsp;!</Paragraph>
@@ -91,8 +94,11 @@ export const copy: TemplateCopy<AdmittedData> = {
         <Paragraph>
           {`Congratulations! You have been admitted to ConUHacks XI on ${EVENT.date.en}. Please confirm your attendance on your dashboard:`}
         </Paragraph>
-        <ButtonRow>
-          <Button href={data.dashboardUrl}>Confirm my attendance</Button>
+        <ButtonRow sameLine>
+          <Button href={data.dashboardUrl}>Confirm</Button>
+          <Button href={data.dashboardUrl} variant="secondary">
+            Decline
+          </Button>
         </ButtonRow>
         <TravelSection lang="en" travel={data.travel} />
         <Paragraph>We look forward to seeing you there!</Paragraph>
