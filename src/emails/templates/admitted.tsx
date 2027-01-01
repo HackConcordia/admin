@@ -8,7 +8,7 @@ import { EVENT } from "../kit/brand";
 import { Button } from "../kit/Button";
 import { ButtonRow } from "../kit/ButtonRow";
 import { Signature } from "../kit/Signature";
-import { Greeting, Paragraph } from "../kit/Text";
+import { Greeting, Paragraph, Strong } from "../kit/Text";
 import { TextLink } from "../kit/TextLink";
 import type { AdmittedData, CopyLanguage, TemplateCopy, TravelDecision } from "../types";
 
@@ -16,19 +16,21 @@ export type { AdmittedData };
 
 const TRAVEL_TEXT = {
   fr: {
+    label: "Remboursement des frais de déplacement",
     approved: (amount: number, currency: string) =>
-      `Remboursement des frais de déplacement : vous êtes admissible à un maximum de ${amount} ${currency}.`,
+      ` : vous êtes admissible à un maximum de ${amount}\u00a0$ ${currency}.`,
     guidelines: "Dépenses admissibles et marche à suivre : ",
     guidelinesLabel: "Directives concernant le remboursement des frais de déplacement",
-    instructions: "Les instructions pour soumettre votre demande de remboursement suivront à l'approche de l'événement.",
+    receipts: "\u00a0: vous DEVEZ apporter les reçus physiques imprimés de tous vos achats.",
     refused:
       "Nous avons reçu de nombreuses demandes de remboursement des frais de déplacement et, malheureusement, nous ne pouvons pas vous en offrir un cette fois-ci. Nous espérons tout de même vous voir à ConUHacks XI !",
   },
   en: {
-    approved: (amount: number, currency: string) => `Travel reimbursement: you are approved for up to ${amount} ${currency}.`,
+    label: "Travel Reimbursement",
+    approved: (amount: number, currency: string) => `: you are approved for up to $${amount} ${currency}.`,
     guidelines: "Eligible expenses and how to claim them: ",
     guidelinesLabel: "Travel Reimbursement Guidelines",
-    instructions: "Instructions to submit your reimbursement request will follow closer to the event.",
+    receipts: ": you MUST bring printed physical receipts of all purchases.",
     refused:
       "We received many travel reimbursement requests and, unfortunately, we can't offer you a travel reimbursement this time. We still hope to see you at ConUHacks XI!",
   },
@@ -41,14 +43,20 @@ function TravelSection({ lang, travel }: { lang: CopyLanguage; travel?: TravelDe
   const url = lang === "fr" ? (travel.guidelinesUrl.fr ?? travel.guidelinesUrl.en) : travel.guidelinesUrl.en;
   return (
     <>
-      <Paragraph>{t.approved(travel.amount, travel.currency)}</Paragraph>
+      <Paragraph>
+        <Strong>{t.label}</Strong>
+        {t.approved(travel.amount, travel.currency)}
+      </Paragraph>
       {url ? (
         <Paragraph>
           {t.guidelines}
           <TextLink href={url}>{t.guidelinesLabel}</TextLink>
         </Paragraph>
       ) : null}
-      <Paragraph>{t.instructions}</Paragraph>
+      <Paragraph>
+        <Strong>IMPORTANT</Strong>
+        {t.receipts}
+      </Paragraph>
     </>
   );
 }
