@@ -88,6 +88,8 @@ const applicationsSchema = new mongoose.Schema(
     // Zero is an explicit decline. Missing means undecided.
     travelDraft: { type: Number, enum: [0, 50, 100, 150], select: false },
     admissionEmailState: { type: String, enum: ["sending", "failed"], select: false },
+    // When the resume was last scanned for skill tags (POST /api/resumes/extract-skills).
+    skillTagsExtractedAt: { type: Date, required: false },
     isStarred: { type: Boolean, default: false },
     // Written by event-checkin and the organizer check-in.
     checkedInAt: { type: Date, default: null },

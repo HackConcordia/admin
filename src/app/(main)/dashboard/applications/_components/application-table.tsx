@@ -16,6 +16,7 @@ import { BulkAssignDialog } from "./bulk-assign-dialog";
 import { BulkTravelDrafts } from "./bulk-travel-drafts";
 import { ApplicationTableRow, getApplicationsColumns } from "./columns";
 import { ExportDialog, type ExportKind } from "./export-dialog";
+import { ScanSkillsDialog } from "./scan-skills-dialog";
 import { ServerPagination } from "./server-pagination";
 
 const VISIBILITY_STORAGE_KEY = "applicationsTableColumnVisibility";
@@ -121,6 +122,8 @@ export function ApplicationTable({
   const [exportFilter, setExportFilter] = useState<string>("all");
   const [exportKind, setExportKind] = useState<ExportKind>("csv");
   const [exporting, setExporting] = useState(false);
+
+  const [scanSkillsOpen, setScanSkillsOpen] = useState(false);
 
   const [autoAssignOpen, setAutoAssignOpen] = useState(false);
   const [autoAssigning, setAutoAssigning] = useState(false);
@@ -457,6 +460,7 @@ export function ApplicationTable({
           onOpenBulkAssign={() => setBulkOpen(true)}
           onOpenAutoAssign={() => setAutoAssignOpen(true)}
           onOpenExport={() => setExportOpen(true)}
+          onOpenScanSkills={() => setScanSkillsOpen(true)}
           initialSearch={initialSearch}
           initialStatus={initialStatus}
           initialTravelReimbursement={initialTravelReimbursement}
@@ -504,6 +508,8 @@ export function ApplicationTable({
             onExport={handleExport}
             exporting={exporting}
           />
+
+          <ScanSkillsDialog open={scanSkillsOpen} onOpenChange={setScanSkillsOpen} />
 
           <AutoAssignDialog
             open={autoAssignOpen}

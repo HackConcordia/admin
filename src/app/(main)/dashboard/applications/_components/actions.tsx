@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { Sparkles, Download, UserPlus } from "lucide-react";
+import { Sparkles, Download, ScanText, UserPlus } from "lucide-react";
 
 import { DataTableViewOptions } from "@/components/data-table/data-table-view-options";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ type ActionsProps = {
   onOpenBulkAssign: () => void;
   onOpenAutoAssign: () => void;
   onOpenExport: () => void;
+  onOpenScanSkills: () => void;
   initialSearch: string;
   initialStatus: string;
   initialTravelReimbursement: string;
@@ -32,6 +33,7 @@ export function Actions({
   onOpenBulkAssign,
   onOpenAutoAssign,
   onOpenExport,
+  onOpenScanSkills,
   initialSearch,
   initialStatus,
   initialTravelReimbursement,
@@ -94,6 +96,10 @@ export function Actions({
             <Button variant="outline" onClick={onOpenExport}>
               <Download />
               <span className="hidden lg:inline">Export</span>
+            </Button>
+            <Button variant="outline" onClick={onOpenScanSkills}>
+              <ScanText />
+              <span className="hidden lg:inline">Scan Skills</span>
             </Button>
           </>
         )}
