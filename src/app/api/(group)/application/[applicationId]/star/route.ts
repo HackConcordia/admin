@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 
+import { draftDecision, isTravelReviewer } from "@/lib/conuhacks/travel-decision";
 import mongoose from "mongoose";
 
 import connectMongoDB from "@/repository/mongoose";
@@ -37,9 +38,22 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       return sendErrorResponse("Application not found", null, 404);
     }
 
-    const updatedApp = await Application.findByIdAndUpdate(applicationId, { isStarred }, { new: true });
+    const amount = (body as { travelDraft?: unknown }).travelDraft;
+    const travel = application.travelReimbursement === true;
+    if (travel && !isTravelReviewer(auth.admin.email)) {
+      return sendErrorResponse("Only the president can star a travel request", null, 403);
+    }
+    const needsDraft = travel && isStarred && application.status === "Submitted";
+    if (needsDraft ? !draftDecision(amount) : amount !== undefined) {
+      return sendErrorResponse("Choose a valid amount or no reimbursement for a submitted travel request", null, 400);
+    }
+    const updatedApp = await Application.findOneAndUpdate(
+      { _id: applicationId, status: application.status, travelReimbursement: travel ? true : { $ne: true } },
+      needsDraft ? { $set: { isStarred, travelDraft: amount } } : { $set: { isStarred }, $unset: { travelDraft: "" } },
+      { new: true },
+    );
     if (!updatedApp) {
-      return sendErrorResponse("Application not found", null, 404);
+      return sendErrorResponse("Application changed. Refresh and try again.", null, 409);
     }
 
     const isSuperAdmin = (await fetchIsSuperAdmin(auth.admin.adminId)) === true;

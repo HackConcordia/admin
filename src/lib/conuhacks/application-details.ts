@@ -56,6 +56,7 @@ export type ApplicationDetails = {
   comments?: string;
   skillTags?: string[];
   isStarred?: boolean;
+  travelDraft?: number;
 };
 
 // Compile-time check: every registry field is a key of ApplicationDetails (the view renders them by key).

@@ -5,7 +5,7 @@ import { buildCycleComparison, countCycleByDay, type CycleSnapshot } from "@/lib
 const START = "2026-11-06";
 
 describe("countCycleByDay", () => {
-  it("sorts each application into the same series as graph_creator.py", () => {
+  it("excludes unverified and incomplete applications from all submitted series", () => {
     const counts = countCycleByDay(
       [
         { status: "Submitted", school: "Concordia University", createdAt: "2026-11-06T15:00:00Z" },
@@ -18,25 +18,34 @@ describe("countCycleByDay", () => {
 
     expect(counts).toEqual({
       all: [2, 2],
-      submitted: [2, 1],
+      submitted: [1, 1],
       concordia: [1, 0],
-      nonConcordia: [1, 0],
+      nonConcordia: [0, 0],
     });
   });
 
-  it("counts by Montreal day and leaves out applications before the start date", () => {
+  it("includes early and undated applications in the opening balance and uses Montreal days", () => {
     const counts = countCycleByDay(
       [
         // 11 PM on Nov 5 in Montreal, already Nov 6 in UTC: before the start.
-        { status: "Submitted", school: "", createdAt: "2026-11-06T04:00:00Z" },
+        { status: "Confirmed", school: "Concordia University", createdAt: "2026-11-06T04:00:00Z" },
+        { status: "Submitted", school: "McGill University", createdAt: "2026-11-05T04:00:00Z" },
+        { status: "Unverified", createdAt: "2026-11-05T04:00:00Z" },
+        { status: "Incomplete", createdAt: "2026-11-05T04:00:00Z" },
         // 11 PM on Nov 6 in Montreal.
         { status: "Submitted", school: "", createdAt: "2026-11-07T04:00:00Z" },
         { status: "Submitted", school: "", createdAt: "not a date" },
+        { status: "Submitted", school: "McGill University", createdAt: "2026-11-07T05:00:00Z" },
       ],
       START,
     );
 
-    expect(counts.all).toEqual([1]);
+    expect(counts).toEqual({
+      all: [6, 1],
+      submitted: [4, 1],
+      concordia: [1, 0],
+      nonConcordia: [1, 1],
+    });
   });
 });
 

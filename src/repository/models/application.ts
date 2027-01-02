@@ -85,6 +85,9 @@ const applicationsSchema = new mongoose.Schema(
     travelReimbursementCurrency: { type: String, required: false },
     comments: { type: String, required: false },
     skillTags: { type: [String], required: false },
+    // Zero is an explicit decline. Missing means undecided.
+    travelDraft: { type: Number, enum: [0, 50, 100, 150], select: false },
+    admissionEmailState: { type: String, enum: ["sending", "failed"], select: false },
     // When the resume was last scanned for skill tags (POST /api/resumes/extract-skills).
     skillTagsExtractedAt: { type: Date, required: false },
     isStarred: { type: Boolean, default: false },

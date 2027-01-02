@@ -9,9 +9,11 @@ import { toast } from "sonner";
 import { DataTable } from "@/components/data-table/data-table";
 import { useDataTableInstance } from "@/hooks/use-data-table-instance";
 
+import { StarredAdmissions } from "./starred-admissions";
 import { Actions } from "./actions";
 import { AutoAssignDialog } from "./auto-assign-dialog";
 import { BulkAssignDialog } from "./bulk-assign-dialog";
+import { BulkTravelDrafts } from "./bulk-travel-drafts";
 import { ApplicationTableRow, getApplicationsColumns } from "./columns";
 import { ExportDialog, type ExportKind } from "./export-dialog";
 import { ScanSkillsDialog } from "./scan-skills-dialog";
@@ -29,6 +31,7 @@ type PaginationInfo = {
 type TableCardsProps = {
   initialData: ApplicationTableRow[];
   isSuperAdmin: boolean;
+  isPresident: boolean;
   pagination: PaginationInfo;
   initialSearch: string;
   initialStatus: string;
@@ -54,6 +57,7 @@ type AutoAssignStats = {
 export function ApplicationTable({
   initialData,
   isSuperAdmin,
+  isPresident,
   pagination,
   initialSearch,
   initialStatus,
@@ -437,11 +441,17 @@ export function ApplicationTable({
   return (
     <>
       <div className="flex flex-col gap-3">
-        <div>
-          <h2>Applications</h2>
-          <p className="text-xs text-muted-foreground">
-            Manage and review submitted applications
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2>Applications</h2>
+            <p className="text-xs text-muted-foreground">Manage and review submitted applications</p>
+          </div>
+          {isPresident && (
+            <div className="flex flex-wrap gap-2">
+              <BulkTravelDrafts selected={selectedRows.map((row) => row.original)} onSaved={() => table.resetRowSelection()} />
+              <StarredAdmissions />
+            </div>
+          )}
         </div>
         <Actions
           table={table}

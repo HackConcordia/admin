@@ -4,10 +4,10 @@ import { toDateKey } from "@/lib/conuhacks/daily-applicants";
 export type CycleApplication = { status?: unknown; school?: unknown; createdAt?: unknown };
 
 export const COMPARISON_SERIES = [
-  { key: "all", title: "All applications (including incomplete)" },
-  { key: "submitted", title: "All submitted applications (excluding incomplete)" },
-  { key: "concordia", title: "Concordia applications (excluding incomplete)" },
-  { key: "nonConcordia", title: "Non-Concordia applications (excluding incomplete)" },
+  { key: "all", title: "All applications" },
+  { key: "submitted", title: "All submitted applications" },
+  { key: "concordia", title: "Submitted applications from Concordia" },
+  { key: "nonConcordia", title: "Submitted applications from other schools" },
 ] as const;
 
 export type ComparisonSeriesKey = (typeof COMPARISON_SERIES)[number]["key"];
@@ -41,9 +41,9 @@ const SERIES_KEYS = COMPARISON_SERIES.map((s) => s.key);
 
 const LABEL = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "2-digit" });
 
-// Same filters as HackConcordia/graph_creator/graph_creator.py, so the numbers match the charts the team already uses.
+// Match /api/stats/advanced for submissions, including applications that have since received a decision.
 function seriesOf(app: CycleApplication): ComparisonSeriesKey[] {
-  if (app.status === "Incomplete") return ["all"];
+  if (app.status === "Incomplete" || app.status === "Unverified") return ["all"];
   const school = typeof app.school === "string" ? app.school.trim() : "";
   if (school === CONCORDIA) return ["all", "submitted", "concordia"];
   if (school) return ["all", "submitted", "nonConcordia"];
@@ -55,13 +55,12 @@ function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / MS_PER_DAY);
 }
 
-/** Applications created on each day from `start` (YYYY-MM-DD, Montreal) on; earlier ones are left out. */
+/** The input covers one cycle. Carry early and undated records into the opening balance. */
 export function countCycleByDay(apps: readonly CycleApplication[], start: string): DailyCycleCounts {
   const tally = new Map<ComparisonSeriesKey, number[]>(SERIES_KEYS.map((key) => [key, []]));
   for (const app of apps) {
     const key = toDateKey(app.createdAt);
-    const day = key ? daysBetween(start, key) : -1;
-    if (day < 0) continue;
+    const day = key ? Math.max(0, daysBetween(start, key)) : 0;
     for (const series of seriesOf(app)) {
       const days = tally.get(series)!;
       days[day] = (days[day] ?? 0) + 1;

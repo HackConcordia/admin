@@ -91,8 +91,23 @@ function ComparisonCard({
               }
             />
             <ChartLegend content={<ChartLegendContent />} />
-            <Line dataKey="previous" type="stepAfter" stroke="var(--color-previous)" strokeWidth={2} dot={false} />
-            <Line dataKey="current" type="stepAfter" stroke="var(--color-current)" strokeWidth={2} dot={false} />
+            <Line
+              dataKey="previous"
+              type="monotone"
+              stroke="var(--color-previous)"
+              strokeWidth={2}
+              strokeDasharray="6 5"
+              strokeLinecap="round"
+              dot={false}
+            />
+            <Line
+              dataKey="current"
+              type="monotone"
+              stroke="var(--color-current)"
+              strokeWidth={3}
+              strokeLinecap="round"
+              dot={false}
+            />
           </LineChart>
         </ChartContainer>
       </CardContent>

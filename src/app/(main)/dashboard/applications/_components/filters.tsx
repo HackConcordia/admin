@@ -50,6 +50,7 @@ const TRAVEL_REIMBURSEMENT_OPTIONS = [
   { value: "unanswered", label: "Didn't answer the travel question" },
   { value: "approved", label: "Travel reimbursement approved" },
   { value: "starred", label: "Starred candidates" },
+  { value: "starred-travel", label: "Starred TR requests" },
 ];
 
 export default function ApplicationsFilters({
@@ -218,7 +219,7 @@ export default function ApplicationsFilters({
         <div className="flex w-full gap-3">
           <div className="flex-1">
             <Input
-              placeholder="Search by email and full name…"
+              placeholder="Search by email, name, or school…"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
             />

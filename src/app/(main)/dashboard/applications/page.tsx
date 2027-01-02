@@ -1,3 +1,5 @@
+import { isTravelReviewer } from "@/lib/conuhacks/travel-decision";
+import { isQuebecResident } from "@/lib/conuhacks/quebec";
 import { cookies } from "next/headers";
 
 import { COOKIE_NAME, verifyAuthToken } from "@/lib/auth-token";
@@ -6,7 +8,6 @@ import Application from "@/repository/models/application";
 import connectMongoDB from "@/repository/mongoose";
 import { buildApplicationsQuery } from "@/lib/conuhacks/application-query";
 import { formatSchool } from "@/lib/conuhacks/display";
-import { fetchIsSuperAdmin } from "@/lib/require-admin";
 
 import { ApplicationTable } from "./_components/application-table";
 import { type ApplicationTableRow } from "./_components/columns";
@@ -42,6 +43,7 @@ export const dynamic = "force-dynamic";
 
 type AuthPayload = {
   adminId?: string;
+  isPresident: boolean;
   isSuperAdmin?: boolean;
 };
 
@@ -73,17 +75,21 @@ async function getAuthFromCookies(): Promise<AuthPayload | null> {
   const payload = await verifyAuthToken(token);
   if (!payload) return null;
 
+  await connectMongoDB();
+  const admin = await Admin.findById(payload.adminId).select("email isSuperAdmin").lean<{ email: string; isSuperAdmin: boolean }>();
+  if (!admin) return null;
   return {
-    adminId: (payload as any).adminId,
+    adminId: payload.adminId,
+    isPresident: isTravelReviewer(admin.email),
     // The database decides, never the JWT claim (same rule as the API guards).
-    isSuperAdmin: (await fetchIsSuperAdmin(String((payload as any).adminId))) === true,
+    isSuperAdmin: admin.isSuperAdmin === true,
   };
 }
 
 /**
  * Map raw Mongo docs to ApplicationTableRow[]
  */
-function mapApplications(docs: any[], includeTravelDecision: boolean): ApplicationTableRow[] {
+function mapApplications(docs: any[], includeTravelDecision: boolean, canDecideTravel: boolean): ApplicationTableRow[] {
   return (docs ?? []).map((a) => ({
     _id: String(a._id),
     firstName: a.firstName,
@@ -101,6 +107,10 @@ function mapApplications(docs: any[], includeTravelDecision: boolean): Applicati
           isTravelReimbursementApproved: a.isTravelReimbursementApproved,
         }
       : {}),
+    canDecideTravel,
+    travelDraft: canDecideTravel ? a.travelDraft : undefined,
+    travelReimbursement: a.travelReimbursement === true,
+    quebecResident: isQuebecResident(a.country, a.city),
     isStarred: a.isStarred || false,
     createdAt: a.createdAt ? formatDateDDMMMYYYY(a.createdAt) : undefined,
   }));
@@ -116,7 +126,8 @@ async function getPaginatedApplications(
   assignedStatus: string,
   assignedTo: string,
   page: number,
-  limit: number
+  limit: number,
+  canDecideTravel: boolean
 ): Promise<{
   applications: ApplicationTableRow[];
   pagination: PaginationInfo;
@@ -129,7 +140,7 @@ async function getPaginatedApplications(
 
   const apps = await Application.find(
     query,
-    "email firstName lastName status school schoolOther processedBy processedAt travelReimbursementAmount travelReimbursementCurrency isTravelReimbursementApproved isStarred createdAt"
+    "email firstName lastName status school schoolOther processedBy processedAt travelReimbursementAmount travelReimbursementCurrency isTravelReimbursementApproved isStarred createdAt travelReimbursement country city" + (canDecideTravel ? " travelDraft" : "")
   )
     .sort({ createdAt: 1 })
     .skip(skip)
@@ -138,7 +149,7 @@ async function getPaginatedApplications(
     .exec();
 
   return {
-    applications: mapApplications(apps, true),
+    applications: mapApplications(apps, true, canDecideTravel),
     pagination: { page, limit, total, totalPages },
   };
 }
@@ -153,7 +164,8 @@ async function getPaginatedAssignedApplications(
   travelReimbursement: string,
   assignedStatus: string,
   page: number,
-  limit: number
+  limit: number,
+  canDecideTravel: boolean
 ): Promise<{
   applications: ApplicationTableRow[];
   pagination: PaginationInfo;
@@ -192,7 +204,7 @@ async function getPaginatedAssignedApplications(
 
   const apps = await Application.find(
     query,
-    "email firstName lastName status school schoolOther processedBy processedAt travelReimbursementAmount travelReimbursementCurrency isTravelReimbursementApproved isStarred createdAt"
+    "email firstName lastName status school schoolOther processedBy processedAt travelReimbursementAmount travelReimbursementCurrency isTravelReimbursementApproved isStarred createdAt travelReimbursement country city" + (canDecideTravel ? " travelDraft" : "")
   )
     .sort({ createdAt: 1 })
     .skip(skip)
@@ -201,7 +213,7 @@ async function getPaginatedAssignedApplications(
     .exec();
 
   return {
-    applications: mapApplications(apps, false),
+    applications: mapApplications(apps, false, canDecideTravel),
     pagination: { page, limit, total, totalPages },
   };
 }
@@ -212,6 +224,7 @@ async function getPaginatedAssignedApplications(
 async function getApplicationsSSR(searchParams: SearchParams): Promise<{
   applications: ApplicationTableRow[];
   isSuperAdmin: boolean;
+  isPresident: boolean;
   pagination: PaginationInfo;
   search: string;
   status: string;
@@ -239,6 +252,7 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
       return {
         applications: [],
         isSuperAdmin: false,
+        isPresident: false,
         pagination: { page, limit, total: 0, totalPages: 0 },
         search,
         status,
@@ -258,7 +272,8 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
         assignedStatus,
         assignedTo,
         page,
-        limit
+        limit,
+        auth.isPresident
       );
 
       // Fetch all admins for the filter list
@@ -270,6 +285,7 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
       return {
         applications: result.applications,
         isSuperAdmin: true,
+        isPresident: auth.isPresident,
         pagination: result.pagination,
         search,
         status,
@@ -292,11 +308,13 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
       travelReimbursement,
       assignedStatus,
       page,
-      limit
+      limit,
+      auth.isPresident
     );
     return {
       applications: result.applications,
       isSuperAdmin: false,
+      isPresident: auth.isPresident,
       pagination: result.pagination,
       search,
       status,
@@ -309,6 +327,7 @@ async function getApplicationsSSR(searchParams: SearchParams): Promise<{
     return {
       applications: [],
       isSuperAdmin: false,
+      isPresident: false,
       pagination: { page, limit, total: 0, totalPages: 0 },
       search,
       status,
@@ -328,6 +347,7 @@ export default async function Page({ searchParams }: PageProps) {
   const {
     applications,
     isSuperAdmin,
+    isPresident,
     pagination,
     search,
     status,
@@ -341,6 +361,7 @@ export default async function Page({ searchParams }: PageProps) {
     <ApplicationTable
       initialData={applications}
       isSuperAdmin={isSuperAdmin}
+      isPresident={isPresident}
       pagination={pagination}
       initialSearch={search}
       initialStatus={status}

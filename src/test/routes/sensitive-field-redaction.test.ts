@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createFindByIdMock } from "@/test/admin-lookup";
 
-const applicationModel = vi.hoisted(() => ({ findById: vi.fn(), findByIdAndUpdate: vi.fn() }));
+const applicationModel = vi.hoisted(() => ({ findById: vi.fn(), findOneAndUpdate: vi.fn() }));
 
 vi.mock("@/repository/mongoose", () => ({ default: vi.fn() }));
 vi.mock("@/repository/models/admin", () => ({ default: { findById: createFindByIdMock() } }));
@@ -58,7 +58,7 @@ const CASES: { name: string; handler: RouteHandler; method: string; url: string;
     body: { isStarred: true },
     arrange: () => {
       applicationModel.findById.mockResolvedValue({ _id: APP_ID });
-      applicationModel.findByIdAndUpdate.mockResolvedValue({ toObject: () => ({ ...DOC, isStarred: true }) });
+      applicationModel.findOneAndUpdate.mockResolvedValue({ toObject: () => ({ ...DOC, isStarred: true }) });
     },
   },
 ];

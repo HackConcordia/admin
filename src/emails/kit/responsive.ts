@@ -17,6 +17,8 @@ export const CLASS = {
   buttonRow: "btn-row",
   /** A ButtonRow cell: stacked buttons become equal full-width blocks on phones. */
   buttonCell: "btn-cell",
+  /** A `sameLine` ButtonRow cell: two equal halves on phones, with less padding so the labels fit. */
+  buttonHalf: "btn-half",
 } as const;
 
 const PX = sizes.mobilePaddingX;
@@ -29,5 +31,8 @@ export const RESPONSIVE_CSS = [
   `.${CLASS.buttonRow}{width:100%!important}`,
   `.${CLASS.buttonCell}{display:block!important;width:100%!important;padding-right:0!important}`,
   `.${CLASS.buttonCell} table{width:100%!important}`,
+  `.${CLASS.buttonHalf}{width:50%!important}`,
+  `.${CLASS.buttonHalf} table{width:100%!important}`,
+  `.${CLASS.buttonHalf} a{padding-left:4px!important;padding-right:4px!important}`,
   `}`,
 ].join("");

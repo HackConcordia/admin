@@ -97,7 +97,6 @@ import {
   Upload,
   Trash2,
   AlertTriangle,
-  Star,
 } from "lucide-react";
 import { APPLICATION_STATUSES as VALID_STATUSES, DECISION_STATUSES, isCheckedInStatus, isSameStatus } from "@/lib/status";
 
@@ -167,6 +166,7 @@ import { formatTravelAnswer } from "@/lib/conuhacks/display";
 import { isQuebecResident } from "@/lib/conuhacks/quebec";
 import { describeTravelDecision } from "@/lib/conuhacks/travel-block";
 import { TRAVEL_REVIEWER_EMAIL, type TravelDecision } from "@/lib/conuhacks/travel-decision";
+import { ApplicationStar } from "../_components/application-star";
 import { TravelReimbursementDialog } from "@/components/ui/travel-reimbursement-dialog";
 import { safeExternalUrl } from "@/lib/safe-external-url";
 
@@ -281,7 +281,6 @@ export default function ApplicationView({
   );
 
   // Star state
-  const [isStarring, setIsStarring] = React.useState(false);
 
   // Update local state when application prop changes
   React.useEffect(() => {
@@ -327,6 +326,7 @@ export default function ApplicationView({
       setApplication((prev) => ({
         ...prev,
         status: newStatus,
+        travelDraft: undefined,
         isTravelReimbursementApproved: travel?.approved,
         travelReimbursementAmount: travel?.approved ? travel.amount : undefined,
         travelReimbursementCurrency: travel?.approved ? travel.currency : undefined,
@@ -633,37 +633,6 @@ export default function ApplicationView({
       toast.success("Resume deleted successfully");
     } catch (e: any) {
       toast.error(e?.message ?? "Failed to delete resume");
-    }
-  }
-
-  // Toggle star status
-  async function toggleStar() {
-    try {
-      setIsStarring(true);
-      const newStatus = !application.isStarred;
-      // Optimistic update
-      setApplication((prev) => ({ ...prev, isStarred: newStatus }));
-
-      const res = await fetch(`/api/application/${application._id}/star`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isStarred: newStatus }),
-      });
-
-      if (!res.ok) {
-        // Revert on error
-        setApplication((prev) => ({ ...prev, isStarred: !newStatus }));
-        toast.error("Failed to update star status");
-      }
-    } catch (e) {
-      // Revert on error
-      setApplication((prev) => ({
-        ...prev,
-        isStarred: !application.isStarred,
-      }));
-      toast.error("Failed to update star status");
-    } finally {
-      setIsStarring(false);
     }
   }
 
@@ -1059,21 +1028,10 @@ export default function ApplicationView({
                   </div>
                 ) : (
                   <div className="flex items-start gap-2">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={toggleStar}
-                      disabled={isStarring}
-                      className="mt-1 shrink-0"
-                    >
-                      <Star
-                        className={`h-5 w-5 ${
-                          application.isStarred
-                            ? "fill-yellow-400 text-yellow-400"
-                            : "text-muted-foreground"
-                        }`}
-                      />
-                    </Button>
+                    <ApplicationStar
+                      application={{ ...application, canDecideTravel, quebecResident: isQuebecResident(application.country, application.city) }}
+                      onChange={(isStarred, travelDraft) => setApplication((prev) => ({ ...prev, isStarred, travelDraft }))}
+                    />
                     <div>
                       <h2>
                         {application.firstName} {application.lastName}
@@ -1655,6 +1613,7 @@ export default function ApplicationView({
 
       <TravelReimbursementDialog
         open={travelDialogOpen}
+        initialAmount={application.travelDraft}
         onOpenChange={setTravelDialogOpen}
         onSubmit={(decision) => updateStatus("admit", decision)}
         candidateName={`${application.firstName} ${application.lastName}`}
