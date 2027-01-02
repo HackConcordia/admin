@@ -85,6 +85,8 @@ const applicationsSchema = new mongoose.Schema(
     travelReimbursementCurrency: { type: String, required: false },
     comments: { type: String, required: false },
     skillTags: { type: [String], required: false },
+    // When the resume was last scanned for skill tags (POST /api/resumes/extract-skills).
+    skillTagsExtractedAt: { type: Date, required: false },
     isStarred: { type: Boolean, default: false },
     // Written by event-checkin and the organizer check-in.
     checkedInAt: { type: Date, default: null },
